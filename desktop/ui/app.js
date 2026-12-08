@@ -7,6 +7,7 @@ const MAX_LOCAL_GRID_STREAMS = 9;
 const MAX_REMOTE_START_CONCURRENCY = 3;
 const REMOTE_FIRST_FRAME_TIMEOUT = 15000;
 const CAMERA_STALL_INTERVALS = 3;
+const CAMERA_FREEZE_PAUSED_MS = 5000;
 // 本地通道重建只有有限次机会：摄像头不在同一网段时，每一轮都要起 go2rtc 和
 // ffmpeg、等满超时、再全部拆掉，无限重试会把主线程拖死。三个常量分别对应
 // 单次重建的退避基数、退避上限和连续失败多少次后停止自动重试。
@@ -4801,6 +4802,7 @@ function buildGridTile(camera, { remote, onRetry }) {
     actionBtn,
     video: null,
     state: 'connecting',
+    autoFrozen: false,
     setState(next, overlayText) {
       const meta = TILE_STATE_META[next] || TILE_STATE_META.connecting;
       controller.state = next;
@@ -4847,13 +4849,21 @@ function buildGridTile(camera, { remote, onRetry }) {
     const video = controller.video;
     if (!video) return;
     if (controller.state === 'paused') {
+      const wasAutoFrozen = Boolean(controller.autoFrozen);
+      controller.autoFrozen = false;
       state.pausedTiles.delete(camera.did);
+      if (wasAutoFrozen && !video.paused) {
+        controller.setState('reconnecting', '重连中');
+        onRetry?.();
+        return;
+      }
       controller.setState(video.readyState >= 2 ? 'live' : 'connecting');
       video.play().catch((error) => {
         log.warn('Camera', `继续播放失败：${error}`);
         controller.setState('error', '播放失败');
       });
     } else {
+      controller.autoFrozen = false;
       state.pausedTiles.add(camera.did);
       video.pause();
       controller.setState('paused');
@@ -4871,6 +4881,7 @@ function createTileVideo(camera, target, remote) {
   video.playsInline = true;
   const markLive = () => {
     if (state.pausedTiles.has(camera.did) || video.paused) return;
+    target.autoFrozen = false;
     target.setState('live');
   };
   video.addEventListener('playing', markLive);
@@ -5095,6 +5106,33 @@ function localErrorNeedsRemote(error) {
   return /同一局域网|局域网地址|没有 localip/.test(String(error));
 }
 
+function syncCameraFrozenState(camera, frozen) {
+  if (!camera) return;
+  const tileTarget = state.cameraTiles.get(camera.did);
+  if (tileTarget) {
+    if (frozen) {
+      if (tileTarget.state === 'live' || tileTarget.state === 'connecting') {
+        tileTarget.autoFrozen = true;
+        tileTarget.setState('paused');
+      }
+    } else if (tileTarget.autoFrozen && !state.pausedTiles.has(camera.did)) {
+      tileTarget.autoFrozen = false;
+      if (tileTarget.state === 'paused' || tileTarget.state === 'connecting') {
+        tileTarget.setState('live');
+      }
+    }
+  }
+  if (!state.cameraGrid && state.activeCamera?.did === camera.did) {
+    const livePill = $('#camLivePill');
+    if (livePill) {
+      const paused = state.cameraPaused || frozen;
+      livePill.classList.toggle('replay', !camera.online);
+      livePill.classList.toggle('paused', paused);
+      livePill.innerHTML = `<i></i>${!camera.online ? 'OFFLINE' : paused ? uiText('已暂停') : uiText('实时')}`;
+    }
+  }
+}
+
 function watchRemote(video, camera, onStall, generation) {
   const previousTimer = state.cameraWatches.get(camera.did);
   if (previousTimer) {
@@ -5103,6 +5141,11 @@ function watchRemote(video, camera, onStall, generation) {
   }
   let lastTime = -1;
   let lastFrames = -1;
+  let rVfcFrames = 0;
+  let lastRvfcFrames = -1;
+  let rVfcId = null;
+  let lastProgressAt = 0;
+  let frozenPaused = false;
   let stalled = 0;
   let hadFrames = false;
   let hiddenAt = 0;
@@ -5111,7 +5154,31 @@ function watchRemote(video, camera, onStall, generation) {
   // A window in the background stops decoding, and charging that interval to
   // the stream would rebuild a perfectly healthy channel on every return.
   let visibleSince = Date.now();
+  const cancelRvfc = () => {
+    if (rVfcId !== null && typeof video.cancelVideoFrameCallback === 'function') {
+      try { video.cancelVideoFrameCallback(rVfcId); } catch (_) {}
+    }
+    rVfcId = null;
+  };
+  const onVideoFrame = () => {
+    rVfcId = null;
+    if (generation !== state.cameraGeneration) return;
+    rVfcFrames += 1;
+    lastProgressAt = Date.now();
+    hadFrames = true;
+    if (frozenPaused && !state.pausedTiles.has(camera.did) && !video.paused) {
+      frozenPaused = false;
+      syncCameraFrozenState(camera, false);
+    }
+    if (typeof video.requestVideoFrameCallback === 'function') {
+      rVfcId = video.requestVideoFrameCallback(onVideoFrame);
+    }
+  };
+  if (typeof video.requestVideoFrameCallback === 'function') {
+    rVfcId = video.requestVideoFrameCallback(onVideoFrame);
+  }
   const removeWatch = () => {
+    cancelRvfc();
     clearInterval(timer);
     state.remoteWatches = state.remoteWatches.filter((item) => item !== timer);
     if (state.cameraWatches.get(camera.did) === timer) {
@@ -5146,14 +5213,19 @@ function watchRemote(video, camera, onStall, generation) {
     if (hiddenAt) {
       // Do not bill the background interval to the stream, and drop the stale
       // progress samples so the first visible tick compares fresh values.
+      const hiddenElapsed = Date.now() - hiddenAt;
       visibleSince += Date.now() - hiddenAt;
+      if (lastProgressAt) lastProgressAt += hiddenElapsed;
       hiddenAt = 0;
       stalled = 0;
       lastFrames = -1;
       lastTime = -1;
+      lastRvfcFrames = rVfcFrames;
     }
+    const now = Date.now();
     if (video.videoWidth) {
       hadFrames = true;
+      if (!lastProgressAt) lastProgressAt = now;
       const tileTarget = state.cameraTiles.get(camera.did);
       if (tileTarget && tileTarget.state === 'connecting' && !video.paused && !state.pausedTiles.has(camera.did)) {
         tileTarget.setState('live');
@@ -5166,26 +5238,51 @@ function watchRemote(video, camera, onStall, generation) {
     // MSE may briefly drop out of HAVE_CURRENT_DATA while it trims its live
     // buffer. Judge stalls by decoded progress instead of readyState alone.
     if (video.paused) {
+      const manualPaused = state.pausedTiles.has(camera.did) || (!state.cameraGrid && state.cameraPaused);
+      if (!manualPaused && hadFrames && lastProgressAt && now - lastProgressAt >= CAMERA_FREEZE_PAUSED_MS) {
+        if (!frozenPaused) {
+          frozenPaused = true;
+          syncCameraFrozenState(camera, true);
+        }
+      }
       stalled = 0;
       return;
     }
     const quality = video.getVideoPlaybackQuality?.();
     const frames = quality ? quality.totalVideoFrames : video.webkitDecodedFrameCount;
+    const useRvfc = rVfcFrames > 0;
     const useFrames = typeof frames === 'number' && frames > 0;
-    const frozen = useFrames
-      ? lastFrames >= 0 && frames <= lastFrames
-      : Math.abs(video.currentTime - lastTime) < 0.05;
-    if (frozen) {
-      stalled += 1;
-      if (stalled >= CAMERA_STALL_INTERVALS) {
-        triggerRestart('画面停滞');
-      }
-    } else {
+    const progressed = useRvfc
+      ? rVfcFrames > lastRvfcFrames
+      : useFrames
+        ? (lastFrames < 0 || frames > lastFrames)
+        : (lastTime < 0 || Math.abs(video.currentTime - lastTime) >= 0.05);
+    if (progressed) {
+      lastProgressAt = now;
+      hadFrames = true;
       stalled = 0;
       lastTime = video.currentTime;
       if (useFrames) lastFrames = frames;
+      if (useRvfc) lastRvfcFrames = rVfcFrames;
+      if (frozenPaused) {
+        frozenPaused = false;
+        syncCameraFrozenState(camera, false);
+      }
+    } else {
+      if (hadFrames && !lastProgressAt) lastProgressAt = now;
+      const frozenFor = lastProgressAt ? now - lastProgressAt : 0;
+      if (hadFrames && frozenFor >= CAMERA_FREEZE_PAUSED_MS) {
+        if (!frozenPaused) {
+          frozenPaused = true;
+          syncCameraFrozenState(camera, true);
+        }
+        stalled += 1;
+        if (stalled >= CAMERA_STALL_INTERVALS) {
+          triggerRestart('画面停滞');
+        }
+      }
     }
-  }, 1800);
+  }, 1000);
   state.cameraWatches.set(camera.did, timer);
   state.remoteWatches.push(timer);
   state.remoteWatch = timer;

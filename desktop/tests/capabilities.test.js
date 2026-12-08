@@ -1732,3 +1732,12 @@ test('monitor 4-grid is the default landing view and each tile ships a compact s
   assert.match(css, /\.cam-tile-badge\[data-state="paused"\]/);
   assert.match(css, /\.cam-tile-badge\[data-state="error"\]/);
 });
+
+test('cameras automatically switch to paused state when video frames freeze for 5 seconds', () => {
+  const app = fs.readFileSync(path.resolve(__dirname, '../ui/app.js'), 'utf8');
+  assert.match(app, /const CAMERA_FREEZE_PAUSED_MS = 5000;/);
+  assert.match(app, /function syncCameraFrozenState\(camera, frozen\)/);
+  assert.match(app, /video\.requestVideoFrameCallback\(onVideoFrame\)/);
+  assert.match(app, /frozenFor >= CAMERA_FREEZE_PAUSED_MS/);
+  assert.match(app, /if \(wasAutoFrozen && !video\.paused\)/);
+});
