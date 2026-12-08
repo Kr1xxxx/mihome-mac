@@ -453,70 +453,55 @@ fn accounts_path() -> std::path::PathBuf {
         .join("Library/Application Support/MiHome/accounts.json")
 }
 
-/// 账号库在 macOS 上存在系统钥匙串里，不再落明文文件。只有默认路径使用钥匙串；
-/// 测试和自定义路径仍然写文件，互不干扰。
+/// 账号库直接保存在仅当前用户可读（0600）的私有文件中，避免 ad-hoc 签名
+/// 每次更新后因 CDHash 变化重复触发 macOS 钥匙串授权弹窗。
+/// 首次升级时若私有文件尚不存在，则从旧钥匙串条目一次性平滑迁移并清理旧条目。
 const KEYCHAIN_SERVICE: &str = "com.reign9201.mihomemac";
 const KEYCHAIN_ACCOUNT: &str = "mijia-accounts";
 
-fn uses_keychain(path: &std::path::Path) -> bool {
+fn has_legacy_keychain(path: &std::path::Path) -> bool {
     path == accounts_path()
 }
 
-/// 钥匙串不可用时（比如没有稳定签名身份的构建被系统拒绝）退回私有文件，
-/// 保证登录状态不会因为存储方式变化而丢失。老版本只写过文件，第一次读到
-/// 就顺势迁进钥匙串，与 README 里"迁移成功后删除旧文件"的说法保持一致。
 fn read_account_bytes(path: &std::path::Path) -> Result<Option<Vec<u8>>> {
-    let use_keychain = uses_keychain(path);
-    if use_keychain {
-        match keychain_read() {
-            Ok(Some(bytes)) => return Ok(Some(bytes)),
-            Ok(None) => {}
-            Err(error) => {
-                crate::logging::warn("Auth", format!("读取钥匙串失败，改读私有文件：{error:#}"))
-            }
-        }
-    }
-    let bytes = match fs::read(path) {
-        Ok(bytes) => bytes,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+    match fs::read(path) {
+        Ok(bytes) => return Ok(Some(bytes)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
         Err(error) => {
             return Err(error).with_context(|| format!("读取账号列表失败：{}", path.display()))
         }
-    };
-    if use_keychain {
-        write_account_bytes(path, &bytes)?;
     }
-    Ok(Some(bytes))
-}
-
-fn write_account_bytes(path: &std::path::Path, bytes: &[u8]) -> Result<()> {
-    if uses_keychain(path) {
-        match keychain_write(bytes) {
-            Ok(()) => {
-                // 迁移完成后清掉明文副本；删除失败不影响本次写入。
-                let _ = fs::remove_file(path);
-                return Ok(());
-            }
-            Err(error) => {
-                crate::logging::warn("Auth", format!("写入钥匙串失败，退回私有文件：{error:#}"));
-                // 旧条目留着会让下次读取拿到过期凭据，失败后一并清掉。
+    if has_legacy_keychain(path) {
+        match keychain_read() {
+            Ok(Some(bytes)) => {
+                write_private_file(path, &bytes)
+                    .with_context(|| format!("迁移账号列表失败：{}", path.display()))?;
                 keychain_delete();
+                return Ok(Some(bytes));
+            }
+            Ok(None) => {}
+            Err(error) => {
+                crate::logging::warn("Auth", format!("读取旧钥匙串条目失败：{error:#}"))
             }
         }
     }
-    write_private_file(path, bytes).with_context(|| format!("保存账号列表失败：{}", path.display()))
+    Ok(None)
+}
+
+fn write_account_bytes(path: &std::path::Path, bytes: &[u8]) -> Result<()> {
+    write_private_file(path, bytes)
+        .with_context(|| format!("保存账号列表失败：{}", path.display()))?;
+    if has_legacy_keychain(path) {
+        keychain_delete();
+    }
+    Ok(())
 }
 
 fn delete_account_bytes(path: &std::path::Path) {
-    if uses_keychain(path) {
+    if has_legacy_keychain(path) {
         keychain_delete();
     }
     let _ = fs::remove_file(path);
-}
-
-#[cfg(target_os = "macos")]
-fn keychain_write(bytes: &[u8]) -> Result<()> {
-    keychain_write_entry(KEYCHAIN_SERVICE, KEYCHAIN_ACCOUNT, bytes)
 }
 
 #[cfg(target_os = "macos")]
@@ -535,7 +520,7 @@ fn keychain_delete_entry(service: &str, account: &str) -> Result<()> {
         .map_err(|error| anyhow!("删除钥匙串条目失败：{error}"))
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(all(test, target_os = "macos"))]
 fn keychain_write_entry(service: &str, account: &str, bytes: &[u8]) -> Result<()> {
     security_framework::passwords::set_generic_password(service, account, bytes)
         .map_err(|error| anyhow!("写入钥匙串失败：{error}"))
@@ -549,11 +534,6 @@ fn keychain_read_entry(service: &str, account: &str) -> Result<Option<Vec<u8>>> 
         Err(error) if error.code() == -25300 => Ok(None),
         Err(error) => Err(anyhow!("读取钥匙串失败：{error}")),
     }
-}
-
-#[cfg(not(target_os = "macos"))]
-fn keychain_write(_bytes: &[u8]) -> Result<()> {
-    Err(anyhow!("当前平台没有可用的安全凭据存储"))
 }
 
 #[cfg(not(target_os = "macos"))]
