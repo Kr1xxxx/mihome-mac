@@ -1090,5 +1090,9 @@ window.MihomeI18nData["pt-PT"] = {
   "实时": "Em direto",
   "已暂停": "Em pausa",
   "已断开": "Desligado",
-  "切换侧栏": "Alternar barra lateral"
+  "切换侧栏": "Alternar barra lateral",
+  "拖动排序": "Arrastar para ordenar",
+  "信号中断": "Sinal perdido",
+  "停止单路远程画面失败：{0} {1}": "Falha ao parar transmissão remota: {0} {1}",
+  "停止单路远程画面失败：": "Falha ao parar transmissão remota:"
 };

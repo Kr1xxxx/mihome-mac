@@ -1090,5 +1090,9 @@ window.MihomeI18nData["nb"] = {
   "实时": "Direkte",
   "已暂停": "Satt på pause",
   "已断开": "Frakoblet",
-  "切换侧栏": "Vis/skjul sidefelt"
+  "切换侧栏": "Vis/skjul sidefelt",
+  "拖动排序": "Dra for å sortere",
+  "信号中断": "Signal tapt",
+  "停止单路远程画面失败：{0} {1}": "Kunne ikke stoppe fjernstrøm: {0} {1}",
+  "停止单路远程画面失败：": "Kunne ikke stoppe fjernstrøm:"
 };

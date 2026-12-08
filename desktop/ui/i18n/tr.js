@@ -1090,5 +1090,9 @@ window.MihomeI18nData["tr"] = {
   "实时": "Canlı",
   "已暂停": "Duraklatıldı",
   "已断开": "Bağlantı kesildi",
-  "切换侧栏": "Kenar çubuğunu aç/kapat"
+  "切换侧栏": "Kenar çubuğunu aç/kapat",
+  "拖动排序": "Sıralamak için sürükleyin",
+  "信号中断": "Sinyal kesildi",
+  "停止单路远程画面失败：{0} {1}": "Uzak akış durdurulamadı: {0} {1}",
+  "停止单路远程画面失败：": "Uzak akış durdurulamadı:"
 };

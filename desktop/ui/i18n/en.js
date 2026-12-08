@@ -1090,5 +1090,9 @@ window.MihomeI18nData["en"] = {
   "实时": "Live",
   "已暂停": "Paused",
   "已断开": "Disconnected",
-  "切换侧栏": "Toggle sidebar"
+  "切换侧栏": "Toggle sidebar",
+  "拖动排序": "Drag to reorder",
+  "信号中断": "Signal lost",
+  "停止单路远程画面失败：{0} {1}": "Failed to stop remote stream: {0} {1}",
+  "停止单路远程画面失败：": "Failed to stop remote stream:"
 };

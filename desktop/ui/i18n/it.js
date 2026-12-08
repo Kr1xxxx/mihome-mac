@@ -1090,5 +1090,9 @@ window.MihomeI18nData["it"] = {
   "实时": "Dal vivo",
   "已暂停": "In pausa",
   "已断开": "Disconnesso",
-  "切换侧栏": "Mostra/nascondi barra laterale"
+  "切换侧栏": "Mostra/nascondi barra laterale",
+  "拖动排序": "Trascina per ordinare",
+  "信号中断": "Segnale assente",
+  "停止单路远程画面失败：{0} {1}": "Impossibile arrestare lo stream remoto: {0} {1}",
+  "停止单路远程画面失败：": "Impossibile arrestare lo stream remoto:"
 };

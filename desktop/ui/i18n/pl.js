@@ -1090,5 +1090,9 @@ window.MihomeI18nData["pl"] = {
   "实时": "Na żywo",
   "已暂停": "Wstrzymano",
   "已断开": "Rozłączono",
-  "切换侧栏": "Przełącz pasek boczny"
+  "切换侧栏": "Przełącz pasek boczny",
+  "拖动排序": "Przeciągnij, aby zmienić kolejność",
+  "信号中断": "Brak sygnału",
+  "停止单路远程画面失败：{0} {1}": "Nie udało się zatrzymać zdalnego strumienia: {0} {1}",
+  "停止单路远程画面失败：": "Nie udało się zatrzymać zdalnego strumienia:"
 };

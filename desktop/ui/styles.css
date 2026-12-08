@@ -1198,6 +1198,23 @@ input[type="range"].temp-track::-webkit-slider-thumb { margin-top: -4px; }
   border-color: rgba(251, 191, 36, .55);
 }
 .live-pill.paused i { background: #f59e0b; animation: none; }
+.live-pill.alert {
+  background: rgba(220, 38, 38, .85);
+  color: #ffffff;
+  border-color: #f87171;
+}
+.live-pill.alert i { background: #ffffff; animation: none; }
+.camera-frame.signal-lost {
+  box-shadow: inset 0 0 0 3px #ef4444;
+}
+.camera-frame.signal-lost::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  background: rgba(185, 28, 28, .48);
+  pointer-events: none;
+}
 .cam-clock { font-family: var(--mono); font-size: 10.5px; letter-spacing: .02em; }
 .cam-spec { color: rgba(255,255,255,.58); }
 .cam-latency {
@@ -2457,6 +2474,18 @@ html, body { overflow: hidden; }
   border: 1px solid rgba(255,255,255,.14);
   border-radius: 12px;
   background: #08090b;
+  transition: opacity .15s ease-out, box-shadow .15s ease-out, border-color .15s ease-out;
+}
+.cam-tile.dragging {
+  opacity: .55;
+  border-color: var(--accent);
+}
+.cam-tile.drop-target {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent);
+}
+.camera-wall.reordering .cam-tile {
+  user-select: none;
 }
 .cam-tile-stage {
   position: relative;
@@ -2497,6 +2526,51 @@ html, body { overflow: hidden; }
   color: rgba(255,255,255,.72);
   font-size: 11px;
 }
+.cam-tile[data-tile-state="signal-lost"],
+.cam-tile[data-tile-state="error"] {
+  border-color: #ef4444;
+  box-shadow: 0 0 0 1px rgba(239, 68, 68, .7);
+}
+.cam-tile-alert {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  background: rgba(185, 28, 28, .72);
+  box-shadow: inset 0 0 0 2px #ef4444;
+  pointer-events: none;
+}
+.cam-tile-alert[hidden] { display: none; }
+.cam-tile-alert-text {
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(254, 202, 202, .7);
+  background: rgba(127, 29, 29, .92);
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: .04em;
+}
+.cam-tile-badge[data-state="stopped"] {
+  background: rgba(148, 163, 184, .14);
+  border-color: rgba(148, 163, 184, .28);
+  color: #cbd5e1;
+}
+.cam-tile-badge[data-state="stopped"] .cam-tile-led {
+  background: #94a3b8;
+}
+.cam-tile[data-tile-state="stopped"] .cam-tile-btn[data-tile-action="toggle-pause"],
+.cam-tile[data-tile-state="signal-lost"] .cam-tile-btn[data-tile-action="toggle-pause"],
+.cam-tile[data-tile-state="error"] .cam-tile-btn[data-tile-action="toggle-pause"] {
+  background: #dc2626;
+  border-color: #ef4444;
+  color: #ffffff;
+}
+.cam-tile[data-tile-state="stopped"] .cam-tile-btn[data-tile-action="toggle-pause"] {
+  background: var(--accent);
+  border-color: var(--accent);
+}
 .cam-tile-paused-tag {
   position: absolute;
   left: 50%;
@@ -2523,6 +2597,27 @@ html, body { overflow: hidden; }
   border-top: 1px solid rgba(255,255,255,.08);
   color: #e5e2d9;
   cursor: default;
+}
+.cam-tile-drag {
+  width: 18px;
+  height: 22px;
+  margin-left: -3px;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 4px;
+  color: rgba(241,238,228,.45);
+  cursor: grab;
+  touch-action: none;
+  flex: 0 0 18px;
+  transition: background .15s ease-out, color .15s ease-out;
+}
+.cam-tile-drag:hover {
+  background: rgba(255,255,255,.1);
+  color: #f1eee4;
+}
+.cam-tile-drag:active,
+.camera-wall.reordering .cam-tile-drag {
+  cursor: grabbing;
 }
 .cam-tile-badge {
   display: inline-flex;

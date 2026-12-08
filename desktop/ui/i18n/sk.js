@@ -1090,5 +1090,9 @@ window.MihomeI18nData["sk"] = {
   "实时": "Naživo",
   "已暂停": "Pozastavené",
   "已断开": "Odpojené",
-  "切换侧栏": "Prepnúť bočný panel"
+  "切换侧栏": "Prepnúť bočný panel",
+  "拖动排序": "Potiahnutím zoradíte",
+  "信号中断": "Signál stratený",
+  "停止单路远程画面失败：{0} {1}": "Nepodarilo sa zastaviť vzdialený prenos: {0} {1}",
+  "停止单路远程画面失败：": "Nepodarilo sa zastaviť vzdialený prenos:"
 };

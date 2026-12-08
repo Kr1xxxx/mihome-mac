@@ -1090,5 +1090,9 @@ window.MihomeI18nData["ro"] = {
   "实时": "În direct",
   "已暂停": "În pauză",
   "已断开": "Deconectat",
-  "切换侧栏": "Comută bara laterală"
+  "切换侧栏": "Comută bara laterală",
+  "拖动排序": "Trageți pentru reordonare",
+  "信号中断": "Semnal pierdut",
+  "停止单路远程画面失败：{0} {1}": "Oprirea fluxului la distanță a eșuat: {0} {1}",
+  "停止单路远程画面失败：": "Oprirea fluxului la distanță a eșuat:"
 };

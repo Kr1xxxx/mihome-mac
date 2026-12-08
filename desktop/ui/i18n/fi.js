@@ -1090,5 +1090,9 @@ window.MihomeI18nData["fi"] = {
   "实时": "Suora",
   "已暂停": "Keskeytetty",
   "已断开": "Yhteys katkesi",
-  "切换侧栏": "Vaihda sivupalkki"
+  "切换侧栏": "Vaihda sivupalkki",
+  "拖动排序": "Järjestä vetämällä",
+  "信号中断": "Signaali katkesi",
+  "停止单路远程画面失败：{0} {1}": "Etäsyötteen pysäytys epäonnistui: {0} {1}",
+  "停止单路远程画面失败：": "Etäsyötteen pysäytys epäonnistui:"
 };

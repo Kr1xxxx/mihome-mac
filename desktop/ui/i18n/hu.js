@@ -1090,5 +1090,9 @@ window.MihomeI18nData["hu"] = {
   "实时": "Élő",
   "已暂停": "Szüneteltetve",
   "已断开": "Leválasztva",
-  "切换侧栏": "Oldalsáv váltása"
+  "切换侧栏": "Oldalsáv váltása",
+  "拖动排序": "Húzza az átrendezéshez",
+  "信号中断": "Jelvesztés",
+  "停止单路远程画面失败：{0} {1}": "A távoli adatfolyam leállítása sikertelen: {0} {1}",
+  "停止单路远程画面失败：": "A távoli adatfolyam leállítása sikertelen:"
 };

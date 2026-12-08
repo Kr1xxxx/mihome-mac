@@ -1090,5 +1090,9 @@ window.MihomeI18nData["sv"] = {
   "实时": "Live",
   "已暂停": "Pausad",
   "已断开": "Frånkopplad",
-  "切换侧栏": "Växla sidopanel"
+  "切换侧栏": "Växla sidopanel",
+  "拖动排序": "Dra för att sortera",
+  "信号中断": "Signal förlorad",
+  "停止单路远程画面失败：{0} {1}": "Kunde inte stoppa fjärrström: {0} {1}",
+  "停止单路远程画面失败：": "Kunde inte stoppa fjärrström:"
 };

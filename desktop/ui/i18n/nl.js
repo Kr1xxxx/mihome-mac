@@ -1090,5 +1090,9 @@ window.MihomeI18nData["nl"] = {
   "实时": "Live",
   "已暂停": "Gepauzeerd",
   "已断开": "Verbroken",
-  "切换侧栏": "Zijbalk schakelen"
+  "切换侧栏": "Zijbalk schakelen",
+  "拖动排序": "Slepen om te ordenen",
+  "信号中断": "Signaal verbroken",
+  "停止单路远程画面失败：{0} {1}": "Externe stream stoppen mislukt: {0} {1}",
+  "停止单路远程画面失败：": "Externe stream stoppen mislukt:"
 };

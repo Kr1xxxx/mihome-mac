@@ -1724,7 +1724,7 @@ test('monitor 4-grid is the default landing view and each tile ships a compact s
   assert.match(app, /const MAX_REMOTE_STREAMS = 4;/);
   assert.match(app, /if \(state\.cameras\.some\(\(camera\) => camera\.online\)\) \{\s*await showCameras\(\{ autoStartGrid: true \}\);/);
   assert.match(app, /const TILE_STATE_META = Object\.freeze\(\{[\s\S]*?connecting:[\s\S]*?live:[\s\S]*?paused:[\s\S]*?reconnecting:[\s\S]*?error:/);
-  assert.match(app, /openBtn\.dataset\.tileAction = 'open';[\s\S]*?actions\.append\(openBtn, actionBtn\);/);
+  assert.match(app, /openBtn\.dataset\.tileAction = 'open';[\s\S]*?actions\.append\(openBtn, actionBtn, stopBtn\);/);
   assert.doesNotMatch(app, /function bindGridTile\(/);
   assert.match(css, /\.cam-tile-bar\s*\{[\s\S]*?min-height:\s*30px/);
   assert.match(css, /\.cam-tile\[data-tile-state="paused"\] \.cam-tile-stage video/);
@@ -1733,11 +1733,28 @@ test('monitor 4-grid is the default landing view and each tile ships a compact s
   assert.match(css, /\.cam-tile-badge\[data-state="error"\]/);
 });
 
-test('cameras automatically switch to paused state when video frames freeze for 5 seconds', () => {
+test('cameras automatically switch to red alert on 5-second freeze or offline and support zero-footprint per-tile stop', () => {
   const app = fs.readFileSync(path.resolve(__dirname, '../ui/app.js'), 'utf8');
+  const css = fs.readFileSync(path.resolve(__dirname, '../ui/styles.css'), 'utf8');
   assert.match(app, /const CAMERA_FREEZE_PAUSED_MS = 5000;/);
   assert.match(app, /function syncCameraFrozenState\(camera, frozen\)/);
   assert.match(app, /video\.requestVideoFrameCallback\(onVideoFrame\)/);
   assert.match(app, /frozenFor >= CAMERA_FREEZE_PAUSED_MS/);
-  assert.match(app, /if \(wasAutoFrozen && !video\.paused\)/);
+  assert.match(app, /tileTarget\.setState\('signal-lost', '信号中断'\)/);
+  assert.match(app, /window\.addEventListener\('offline'/);
+  assert.match(app, /async function stopGridTile\(camera, target/);
+  assert.match(app, /invoke\('camera_remote_stop', \{ did: camera\.did \}\)/);
+  assert.match(css, /\.cam-tile-alert\s*\{[\s\S]*?rgba\(185, 28, 28/);
+});
+
+test('grid tiles expose a 6-dot drag handle to swap positions without restarting streams', () => {
+  const root = path.resolve(__dirname, '..');
+  const app = fs.readFileSync(path.join(root, 'ui/app.js'), 'utf8');
+  const css = fs.readFileSync(path.join(root, 'ui/styles.css'), 'utf8');
+  assert.match(app, /const CAMERA_ORDER_KEY = 'mihome-camera-order';/);
+  assert.match(app, /const dragHandle = el\('button', 'cam-tile-drag'\);/);
+  assert.match(app, /bindTileDragHandle\(dragHandle, tile, camera\);/);
+  assert.match(app, /item\.node\.style\.order = String\(index\);/);
+  assert.match(css, /\.cam-tile-drag\s*\{[\s\S]*?cursor:\s*grab;/);
+  assert.match(css, /\.cam-tile\.drop-target\s*\{/);
 });

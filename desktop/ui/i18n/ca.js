@@ -1090,5 +1090,9 @@ window.MihomeI18nData["ca"] = {
   "实时": "En directe",
   "已暂停": "En pausa",
   "已断开": "Desconnectat",
-  "切换侧栏": "Commuta la barra lateral"
+  "切换侧栏": "Commuta la barra lateral",
+  "拖动排序": "Arrossega per reordenar",
+  "信号中断": "Senyal perdut",
+  "停止单路远程画面失败：{0} {1}": "No s’ha pogut aturar el flux remot: {0} {1}",
+  "停止单路远程画面失败：": "No s’ha pogut aturar el flux remot:"
 };

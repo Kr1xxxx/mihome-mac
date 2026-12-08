@@ -1090,5 +1090,9 @@ window.MihomeI18nData["es"] = {
   "实时": "En directo",
   "已暂停": "En pausa",
   "已断开": "Desconectado",
-  "切换侧栏": "Alternar barra lateral"
+  "切换侧栏": "Alternar barra lateral",
+  "拖动排序": "Arrastrar para ordenar",
+  "信号中断": "Señal perdida",
+  "停止单路远程画面失败：{0} {1}": "No se pudo detener el flujo remoto: {0} {1}",
+  "停止单路远程画面失败：": "No se pudo detener el flujo remoto:"
 };

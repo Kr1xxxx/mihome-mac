@@ -98,7 +98,7 @@ const state = {
   selectedCameraDid: null, roomFilter: 'all', activeCamera: null, remoteActive: false,
   deviceFilter: 'all', deviceQuery: '', cameraQuery: '', cameraSessionStartedAt: null, cameraPaused: false,
   remoteWatch: null, remoteWatches: [], cameraWatches: new Map(),
-  cameraTiles: new Map(), pausedTiles: new Set(),
+  cameraTiles: new Map(), pausedTiles: new Set(), stoppedTiles: new Set(),
   cameraGeneration: 0, cameraControlsRequest: 0,
   cameraStopSequence: 0, cameraStopping: null,
   cameraQueue: Promise.resolve(),
@@ -4064,7 +4064,7 @@ async function loadCameras(options = {}) {
   const list = $('#camList');
   if (!background) list.replaceChildren(el('div', 'empty', '正在读取摄像头…'));
   try {
-    const cameras = await invoke('list_cameras');
+    const cameras = sortCamerasBySavedOrder(await invoke('list_cameras'));
     if (request !== state.camerasRequest) return;
     const changed = !background || JSON.stringify(cameras) !== JSON.stringify(state.cameras);
     state.cameras = cameras;
@@ -4416,6 +4416,7 @@ async function startRemoteCameraSetNow(cameras, grid) {
       const target = buildGridTile(camera, {
         remote: true,
         onRetry: () => retryRemoteTile(camera, target, generation),
+        onStop: () => stopGridTile(camera, target, { remote: true, generation }),
       });
       $('#camGrid').append(target.tile);
       tiles.set(camera.did, target);
@@ -4432,7 +4433,7 @@ async function startRemoteCameraSetNow(cameras, grid) {
   const starts = runLimited(selected, MAX_REMOTE_START_CONCURRENCY, async (camera) => {
     // After paging or stopping, cameras still waiting for a start slot are
     // skipped; otherwise every page flip would still open all of its relays.
-    if (generation !== state.cameraGeneration) return null;
+    if (generation !== state.cameraGeneration || state.stoppedTiles.has(camera.did)) return null;
     try {
       // Prewarm audio on its own low-latency channel. Playback stays muted
       // until the user enables it, so toggling sound never rebuilds video.
@@ -4440,6 +4441,10 @@ async function startRemoteCameraSetNow(cameras, grid) {
         did: camera.did, quality: 1, audio: !grid && isPrimaryLens(camera),
       });
       if (generation !== state.cameraGeneration) return null;
+      if (state.stoppedTiles.has(camera.did)) {
+        invoke('camera_remote_stop', { did: camera.did }).catch(() => {});
+        return null;
+      }
       state.cameraStreams = [
         ...state.cameraStreams.filter((item) => item.id !== stream.id),
         stream,
@@ -4754,15 +4759,143 @@ async function diagnoseLocalTimeout(camera, video, generation) {
   }
 }
 
+const CAMERA_ORDER_KEY = 'mihome-camera-order';
+
+function loadSavedCameraOrder() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(CAMERA_ORDER_KEY) || '[]');
+    return Array.isArray(parsed) ? parsed.filter((item) => typeof item === 'string') : [];
+  } catch (_) {
+    return [];
+  }
+}
+
+function saveCameraOrder(dids) {
+  try {
+    localStorage.setItem(CAMERA_ORDER_KEY, JSON.stringify(dids));
+  } catch (_) {}
+}
+
+function sortCamerasBySavedOrder(cameras) {
+  const saved = loadSavedCameraOrder();
+  if (!saved.length || !Array.isArray(cameras) || cameras.length < 2) return cameras;
+  const rank = new Map(saved.map((did, index) => [did, index]));
+  return cameras
+    .map((camera, index) => ({ camera, index }))
+    .sort((a, b) => {
+      const ra = rank.has(a.camera.did) ? rank.get(a.camera.did) : Number.MAX_SAFE_INTEGER;
+      const rb = rank.has(b.camera.did) ? rank.get(b.camera.did) : Number.MAX_SAFE_INTEGER;
+      return ra !== rb ? ra - rb : a.index - b.index;
+    })
+    .map((entry) => entry.camera);
+}
+
+function swapGridTiles(sourceDid, targetDid) {
+  if (!sourceDid || !targetDid || sourceDid === targetDid) return false;
+  const wall = $('#camGrid');
+  if (!wall) return false;
+  const tiles = [...wall.querySelectorAll('.cam-tile')];
+  const sorted = tiles
+    .map((node, index) => ({
+      node,
+      did: node.dataset.did,
+      order: Number.isFinite(Number(node.style.order)) && node.style.order !== ''
+        ? Number(node.style.order)
+        : index,
+    }))
+    .sort((a, b) => a.order - b.order);
+  const fromIdx = sorted.findIndex((item) => item.did === sourceDid);
+  const toIdx = sorted.findIndex((item) => item.did === targetDid);
+  if (fromIdx < 0 || toIdx < 0) return false;
+  const tmp = sorted[fromIdx];
+  sorted[fromIdx] = sorted[toIdx];
+  sorted[toIdx] = tmp;
+  // Reorder visually via CSS grid order so live <video> elements stay mounted
+  // without pausing or triggering a WebRTC reconnect.
+  sorted.forEach((item, index) => {
+    item.node.style.order = String(index);
+  });
+  const gridOrder = sorted.map((item) => item.did);
+  const rest = state.cameras
+    .map((camera) => camera.did)
+    .filter((did) => !gridOrder.includes(did));
+  saveCameraOrder([...gridOrder, ...rest]);
+  state.cameras = sortCamerasBySavedOrder(state.cameras);
+  return true;
+}
+
+function bindTileDragHandle(handle, tile, camera) {
+  handle.addEventListener('pointerdown', (event) => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const wall = $('#camGrid');
+    if (!wall) return;
+    const pointerId = event.pointerId;
+    let activeTarget = null;
+    tile.classList.add('dragging');
+    wall.classList.add('reordering');
+    try { handle.setPointerCapture?.(pointerId); } catch (_) {}
+
+    const clearTarget = () => {
+      if (activeTarget) {
+        activeTarget.classList.remove('drop-target');
+        activeTarget = null;
+      }
+    };
+
+    const hitTile = (x, y) => {
+      for (const candidate of wall.querySelectorAll('.cam-tile')) {
+        if (candidate === tile) continue;
+        const rect = candidate.getBoundingClientRect();
+        if (x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom) {
+          return candidate;
+        }
+      }
+      return null;
+    };
+
+    const onMove = (moveEvent) => {
+      const next = hitTile(moveEvent.clientX, moveEvent.clientY);
+      if (next === activeTarget) return;
+      clearTarget();
+      if (next) {
+        activeTarget = next;
+        activeTarget.classList.add('drop-target');
+      }
+    };
+
+    const finish = (commit) => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onCancel);
+      try { handle.releasePointerCapture?.(pointerId); } catch (_) {}
+      const targetDid = commit ? activeTarget?.dataset.did : null;
+      clearTarget();
+      tile.classList.remove('dragging');
+      wall.classList.remove('reordering');
+      if (targetDid) swapGridTiles(camera.did, targetDid);
+    };
+
+    const onUp = () => finish(true);
+    const onCancel = () => finish(false);
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onCancel);
+  });
+}
+
 const TILE_STATE_META = Object.freeze({
-  connecting: { label: '连接中', action: 'pause', disabled: true },
-  live: { label: '实时', action: 'pause', disabled: false },
-  paused: { label: '已暂停', action: 'resume', disabled: false },
-  reconnecting: { label: '重连中', action: 'retry', disabled: false },
-  error: { label: '已断开', action: 'retry', disabled: false },
+  connecting: { label: '连接中', action: 'pause', disabled: true, stoppable: true },
+  live: { label: '实时', action: 'pause', disabled: false, stoppable: true },
+  paused: { label: '已暂停', action: 'resume', disabled: false, stoppable: true },
+  stopped: { label: '已停止', action: 'start', disabled: false, stoppable: false },
+  reconnecting: { label: '重连中', action: 'retry', disabled: false, stoppable: true },
+  'signal-lost': { label: '已断开', action: 'retry', disabled: false, stoppable: true },
+  error: { label: '已断开', action: 'retry', disabled: false, stoppable: true },
 });
 
-function buildGridTile(camera, { remote, onRetry }) {
+function buildGridTile(camera, { remote, onRetry, onStop }) {
   const tile = el('div', 'cam-tile');
   tile.dataset.did = camera.did;
   tile.title = cameraDisplayName(camera);
@@ -4771,9 +4904,19 @@ function buildGridTile(camera, { remote, onRetry }) {
   const status = el('span', 'cam-tile-status', '正在连接…');
   const pausedTag = el('span', 'cam-tile-paused-tag', '已暂停');
   pausedTag.hidden = true;
-  stage.append(status, pausedTag);
+  const alertLayer = el('div', 'cam-tile-alert');
+  alertLayer.hidden = true;
+  const alertLabel = el('strong', 'cam-tile-alert-text', uiText('信号中断'));
+  alertLayer.append(alertLabel);
+  stage.append(status, pausedTag, alertLayer);
 
   const bar = el('div', 'cam-tile-bar');
+  const dragHandle = el('button', 'cam-tile-drag');
+  dragHandle.type = 'button';
+  dragHandle.title = uiText('拖动排序');
+  dragHandle.setAttribute('aria-label', uiText('拖动排序'));
+  dragHandle.innerHTML = '<svg width="10" height="14" viewBox="0 0 10 14" fill="currentColor" aria-hidden="true"><circle cx="3" cy="2.5" r="1.2"/><circle cx="7" cy="2.5" r="1.2"/><circle cx="3" cy="7" r="1.2"/><circle cx="7" cy="7" r="1.2"/><circle cx="3" cy="11.5" r="1.2"/><circle cx="7" cy="11.5" r="1.2"/></svg>';
+  bindTileDragHandle(dragHandle, tile, camera);
   const badge = el('span', 'cam-tile-badge');
   const led = el('i', 'cam-tile-led');
   led.setAttribute('aria-hidden', 'true');
@@ -4791,8 +4934,11 @@ function buildGridTile(camera, { remote, onRetry }) {
   const actionBtn = el('button', 'cam-tile-btn');
   actionBtn.type = 'button';
   actionBtn.dataset.tileAction = 'toggle-pause';
-  actions.append(openBtn, actionBtn);
-  bar.append(badge, transport, actions);
+  const stopBtn = el('button', 'cam-tile-btn cam-tile-stop', uiText('停止'));
+  stopBtn.type = 'button';
+  stopBtn.dataset.tileAction = 'stop';
+  actions.append(openBtn, actionBtn, stopBtn);
+  bar.append(dragHandle, badge, transport, actions);
   tile.append(stage, bar);
 
   const controller = {
@@ -4800,10 +4946,13 @@ function buildGridTile(camera, { remote, onRetry }) {
     stage,
     status,
     pausedTag,
+    alertLayer,
+    alertLabel,
     bar,
     badge,
     stateLabel,
     actionBtn,
+    stopBtn,
     video: null,
     state: 'connecting',
     autoFrozen: false,
@@ -4811,17 +4960,23 @@ function buildGridTile(camera, { remote, onRetry }) {
       const meta = TILE_STATE_META[next] || TILE_STATE_META.connecting;
       controller.state = next;
       tile.dataset.tileState = next;
-      badge.dataset.state = next;
+      badge.dataset.state = next === 'signal-lost' ? 'error' : next;
       stateLabel.textContent = uiText(meta.label);
       pausedTag.hidden = next !== 'paused';
-      if (next === 'live' || next === 'paused' || (next === 'connecting' && controller.video)) {
+      const isAlert = next === 'signal-lost' || next === 'error';
+      alertLayer.hidden = !isAlert;
+      if (isAlert) {
+        alertLabel.textContent = uiText(overlayText || '信号中断');
+      }
+      if (next === 'live' || next === 'paused' || isAlert || (next === 'connecting' && controller.video)) {
         status.hidden = true;
       } else {
         if (overlayText) status.textContent = uiText(overlayText);
         status.hidden = false;
       }
       actionBtn.disabled = meta.disabled;
-      if (meta.action === 'resume') {
+      stopBtn.hidden = !meta.stoppable;
+      if (meta.action === 'resume' || meta.action === 'start') {
         actionBtn.innerHTML = `${uiIcon('play')}<span>${esc(uiText('继续'))}</span>`;
       } else if (meta.action === 'retry') {
         actionBtn.innerHTML = `<span>${esc(uiText('重试'))}</span>`;
@@ -4844,9 +4999,11 @@ function buildGridTile(camera, { remote, onRetry }) {
   actionBtn.onclick = (event) => {
     event.stopPropagation();
     const meta = TILE_STATE_META[controller.state] || TILE_STATE_META.connecting;
-    if (meta.action === 'retry') {
+    if (meta.action === 'retry' || meta.action === 'start') {
+      controller.autoFrozen = false;
       state.pausedTiles.delete(camera.did);
-      controller.setState('reconnecting', '重连中');
+      state.stoppedTiles.delete(camera.did);
+      controller.setState('connecting', '正在连接…');
       onRetry?.();
       return;
     }
@@ -4874,8 +5031,55 @@ function buildGridTile(camera, { remote, onRetry }) {
     }
   };
 
+  stopBtn.onclick = (event) => {
+    event.stopPropagation();
+    onStop?.();
+  };
+
   controller.setState('connecting', '正在连接…');
   return controller;
+}
+
+async function stopGridTile(camera, target, { remote, generation }) {
+  if (!camera || !target || generation !== state.cameraGeneration) return;
+  state.stoppedTiles.add(camera.did);
+  state.pausedTiles.delete(camera.did);
+  target.autoFrozen = false;
+  const watch = state.cameraWatches.get(camera.did);
+  if (watch) {
+    clearInterval(watch);
+    state.remoteWatches = state.remoteWatches.filter((item) => item !== watch);
+    state.cameraWatches.delete(camera.did);
+  }
+  const timer = state.restartTimers.get(camera.did);
+  if (timer) {
+    clearTimeout(timer);
+    state.restartTimers.delete(camera.did);
+  }
+  state.restartAttempts.delete(camera.did);
+  state.restartingCameras.delete(camera.did);
+  if (target.video) {
+    const cleanup = state.videoPlayers.get(target.video);
+    if (cleanup) {
+      cleanup();
+      state.videoPlayers.delete(target.video);
+    }
+    target.video.pause();
+    target.video.removeAttribute('src');
+    target.video.srcObject = null;
+    target.video.load();
+    target.video.remove();
+    target.video = null;
+  }
+  state.cameraStreams = state.cameraStreams.filter((item) => item.id !== camera.did);
+  target.setState('stopped', '已停止');
+  if (remote && invoke) {
+    try {
+      await invoke('camera_remote_stop', { did: camera.did });
+    } catch (error) {
+      log.warn('Camera', `停止单路远程画面失败：${camera.name} ${error}`);
+    }
+  }
 }
 
 function createTileVideo(camera, target, remote) {
@@ -4917,6 +5121,10 @@ async function retryRemoteTile(camera, target, generation) {
       did: camera.did, quality: 1, audio: false,
     });
     if (generation !== state.cameraGeneration) return;
+    if (state.stoppedTiles.has(camera.did)) {
+      invoke('camera_remote_stop', { did: camera.did }).catch(() => {});
+      return;
+    }
     state.cameraStreams = [
       ...state.cameraStreams.filter((item) => item.id !== stream.id),
       stream,
@@ -5025,6 +5233,7 @@ async function startCameraSetNow(cameras, grid) {
         const target = buildGridTile(tileCamera, {
           remote: false,
           onRetry: () => retryLocalCameraNow(tileCamera, generation),
+          onStop: () => stopGridTile(tileCamera, target, { remote: false, generation }),
         });
         const video = createTileVideo(tileCamera, target, false);
         target.bindVideo(video);
@@ -5113,29 +5322,44 @@ function localErrorNeedsRemote(error) {
 function syncCameraFrozenState(camera, frozen) {
   if (!camera) return;
   const tileTarget = state.cameraTiles.get(camera.did);
-  if (tileTarget) {
+  if (tileTarget && !state.stoppedTiles.has(camera.did)) {
     if (frozen) {
-      if (tileTarget.state === 'live' || tileTarget.state === 'connecting') {
+      if (tileTarget.state === 'live' || tileTarget.state === 'connecting' || tileTarget.state === 'reconnecting') {
         tileTarget.autoFrozen = true;
-        tileTarget.setState('paused');
+        tileTarget.setState('signal-lost', '信号中断');
       }
     } else if (tileTarget.autoFrozen && !state.pausedTiles.has(camera.did)) {
       tileTarget.autoFrozen = false;
-      if (tileTarget.state === 'paused' || tileTarget.state === 'connecting') {
+      if (tileTarget.state === 'signal-lost' || tileTarget.state === 'paused' || tileTarget.state === 'connecting') {
         tileTarget.setState('live');
       }
     }
   }
   if (!state.cameraGrid && state.activeCamera?.did === camera.did) {
+    const frame = document.querySelector('.camera-frame');
+    frame?.classList.toggle('signal-lost', Boolean(frozen && !state.cameraPaused));
     const livePill = $('#camLivePill');
     if (livePill) {
-      const paused = state.cameraPaused || frozen;
+      const isLost = Boolean(frozen && !state.cameraPaused);
       livePill.classList.toggle('replay', !camera.online);
-      livePill.classList.toggle('paused', paused);
-      livePill.innerHTML = `<i></i>${!camera.online ? 'OFFLINE' : paused ? uiText('已暂停') : uiText('实时')}`;
+      livePill.classList.toggle('paused', state.cameraPaused);
+      livePill.classList.toggle('alert', isLost);
+      livePill.innerHTML = `<i></i>${!camera.online ? 'OFFLINE' : isLost ? uiText('信号中断') : state.cameraPaused ? uiText('已暂停') : uiText('实时')}`;
     }
   }
 }
+
+window.addEventListener('offline', () => {
+  if (state.page !== 'camera') return;
+  for (const [did, target] of state.cameraTiles.entries()) {
+    if (state.stoppedTiles.has(did) || state.pausedTiles.has(did)) continue;
+    target.autoFrozen = true;
+    target.setState('signal-lost', '信号中断');
+  }
+  if (!state.cameraGrid && state.activeCamera && !state.cameraPaused) {
+    syncCameraFrozenState(state.activeCamera, true);
+  }
+});
 
 function watchRemote(video, camera, onStall, generation) {
   const previousTimer = state.cameraWatches.get(camera.did);
@@ -5294,7 +5518,7 @@ function watchRemote(video, camera, onStall, generation) {
 }
 
 async function restartRemoteCamera(camera, video, generation) {
-  if (!camera || generation !== state.cameraGeneration || state.restartingCameras.has(camera.did)) return;
+  if (!camera || generation !== state.cameraGeneration || state.restartingCameras.has(camera.did) || state.stoppedTiles.has(camera.did)) return;
   const existingTimer = state.restartTimers.get(camera.did);
   if (existingTimer) clearTimeout(existingTimer);
   state.restartTimers.delete(camera.did);
@@ -5440,6 +5664,8 @@ async function runStopCamera(reason) {
   state.cameraWatches.clear();
   state.cameraTiles.clear();
   state.pausedTiles.clear();
+  state.stoppedTiles.clear();
+  document.querySelector('.camera-frame')?.classList.remove('signal-lost');
   state.cameraStreams = [];
   state.activeCamera = null;
   state.cameraSessionStartedAt = null;

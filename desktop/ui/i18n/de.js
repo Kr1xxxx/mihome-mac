@@ -1090,5 +1090,9 @@ window.MihomeI18nData["de"] = {
   "实时": "Live",
   "已暂停": "Pausiert",
   "已断开": "Getrennt",
-  "切换侧栏": "Seitenleiste umschalten"
+  "切换侧栏": "Seitenleiste umschalten",
+  "拖动排序": "Zum Sortieren ziehen",
+  "信号中断": "Signal verloren",
+  "停止单路远程画面失败：{0} {1}": "Remote-Stream konnte nicht gestoppt werden: {0} {1}",
+  "停止单路远程画面失败：": "Remote-Stream konnte nicht gestoppt werden:"
 };

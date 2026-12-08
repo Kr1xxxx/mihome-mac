@@ -1090,5 +1090,9 @@ window.MihomeI18nData["fr"] = {
   "实时": "En direct",
   "已暂停": "En pause",
   "已断开": "Déconnecté",
-  "切换侧栏": "Basculer la barre latérale"
+  "切换侧栏": "Basculer la barre latérale",
+  "拖动排序": "Glisser pour réorganiser",
+  "信号中断": "Signal perdu",
+  "停止单路远程画面失败：{0} {1}": "Échec de l’arrêt du flux distant : {0} {1}",
+  "停止单路远程画面失败：": "Échec de l’arrêt du flux distant :"
 };

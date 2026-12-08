@@ -1090,5 +1090,9 @@ window.MihomeI18nData["da"] = {
   "实时": "Live",
   "已暂停": "Sat på pause",
   "已断开": "Afbrudt",
-  "切换侧栏": "Skift sidepanel"
+  "切换侧栏": "Skift sidepanel",
+  "拖动排序": "Træk for at sortere",
+  "信号中断": "Signal mistet",
+  "停止单路远程画面失败：{0} {1}": "Kunne ikke stoppe fjernstream: {0} {1}",
+  "停止单路远程画面失败：": "Kunne ikke stoppe fjernstream:"
 };

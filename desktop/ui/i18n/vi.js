@@ -1090,5 +1090,9 @@ window.MihomeI18nData["vi"] = {
   "实时": "Trực tiếp",
   "已暂停": "Đã tạm dừng",
   "已断开": "Đã ngắt kết nối",
-  "切换侧栏": "Bật/tắt thanh bên"
+  "切换侧栏": "Bật/tắt thanh bên",
+  "拖动排序": "Kéo để sắp xếp",
+  "信号中断": "Mất tín hiệu",
+  "停止单路远程画面失败：{0} {1}": "Dừng luồng từ xa thất bại: {0} {1}",
+  "停止单路远程画面失败：": "Dừng luồng từ xa thất bại:"
 };

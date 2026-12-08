@@ -1090,5 +1090,9 @@ window.MihomeI18nData["ms"] = {
   "实时": "Langsung",
   "已暂停": "Dijeda",
   "已断开": "Terputus",
-  "切换侧栏": "Togol bar sisi"
+  "切换侧栏": "Togol bar sisi",
+  "拖动排序": "Seret untuk susun semula",
+  "信号中断": "Isyarat terputus",
+  "停止单路远程画面失败：{0} {1}": "Gagal menghentikan strim jauh: {0} {1}",
+  "停止单路远程画面失败：": "Gagal menghentikan strim jauh:"
 };
