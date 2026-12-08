@@ -208,7 +208,7 @@ kbd {
 }
 .topnav-brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .topnav-brand .brand-mark { width: 28px; height: 28px; flex-basis: 28px; border-radius: 8px; }
-.topnav-brand .brand-mark svg { width: 19px; height: 19px; }
+.topnav-brand .brand-mark svg { width: 19px; height: 19px; pointer-events: none; }
 .topnav-tabs {
   justify-self: center;
   display: flex;

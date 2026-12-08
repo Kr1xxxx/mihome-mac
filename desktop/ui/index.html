@@ -20,10 +20,10 @@
 <body data-density="comfortable" data-style="modern">
   <div class="app-window native" id="appWindow">
     <header class="titlebar native-titlebar" id="titlebar" data-tauri-drag-region>
-      <span class="titlebar-spacer" aria-hidden="true"></span>
+      <span class="titlebar-spacer" aria-hidden="true" data-tauri-drag-region></span>
       <div class="window-title" id="windowTitle" data-tauri-drag-region>总览 — MiHome</div>
-      <div class="titlebar-actions">
-        <span class="sync-state" id="syncState"><i></i><span id="syncText">已连接</span></span>
+      <div class="titlebar-actions" data-tauri-drag-region>
+        <span class="sync-state" id="syncState" data-tauri-drag-region><i data-tauri-drag-region></i><span id="syncText" data-tauri-drag-region>已连接</span></span>
         <button class="icon-btn log-btn" id="exportLog" title="导出诊断日志" aria-label="导出诊断日志">日志</button>
         <button class="icon-btn" id="btnMenuBar" title="速控面板 ⌘⇧M" aria-label="打开速控面板" data-icon="menubar"></button>
         <button class="icon-btn" id="btnTheme" title="切换外观" aria-label="切换外观" data-icon="moon"></button>
@@ -35,18 +35,18 @@
       </div>
     </header>
 
-    <nav class="topnav" id="mainNav" aria-label="一级导航">
-      <div class="topnav-brand">
-        <div class="brand-mark" aria-hidden="true">
+    <nav class="topnav" id="mainNav" aria-label="一级导航" data-tauri-drag-region>
+      <div class="topnav-brand" data-tauri-drag-region>
+        <div class="brand-mark" aria-hidden="true" data-tauri-drag-region>
           <svg viewBox="0 0 32 32" fill="none">
             <path d="M5 14.5 16 5l11 9.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
             <path d="M8.5 13v13h15V13" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
             <circle cx="16" cy="19" r="2.4" fill="currentColor"/>
           </svg>
         </div>
-        <div class="brand-text">
-          <strong>MiHome</strong>
-          <span>Mac 控制台</span>
+        <div class="brand-text" data-tauri-drag-region>
+          <strong data-tauri-drag-region>MiHome</strong>
+          <span data-tauri-drag-region>Mac 控制台</span>
         </div>
       </div>
 
@@ -73,7 +73,7 @@
         </button>
       </div>
 
-      <div class="topnav-context">
+      <div class="topnav-context" data-tauri-drag-region>
         <div class="env-wrap" id="envWrap">
           <button class="env-capsule" id="envCapsule" type="button" aria-label="家庭环境" aria-expanded="false" aria-controls="envPopover">
             <span class="env-metric env-temperature" id="envTemperature">
@@ -732,8 +732,8 @@
     </div>
   </div>
 
-  <div class="login-layer" id="loginLayer">
-    <div class="login-visual">
+  <div class="login-layer" id="loginLayer" data-tauri-drag-region>
+    <div class="login-visual" data-tauri-drag-region>
       <div class="giant-word">家</div>
       <div class="login-copy">
         <div class="eyebrow light">MIHOME FOR MAC</div>
@@ -743,7 +743,7 @@
       </div>
       <div class="login-foot">第三方客户端 · 非小米官方产品</div>
     </div>
-    <div class="login-panel">
+    <div class="login-panel" data-tauri-drag-region>
       <div class="login-card">
         <div class="login-card-head">
           <div>
