@@ -1089,5 +1089,6 @@ window.MihomeI18nData["ro"] = {
   "高": "înalt",
   "实时": "În direct",
   "已暂停": "În pauză",
-  "已断开": "Deconectat"
+  "已断开": "Deconectat",
+  "切换侧栏": "Comută bara laterală"
 };

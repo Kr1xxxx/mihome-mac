@@ -1089,5 +1089,6 @@ window.MihomeI18nData["de"] = {
   "高": "hoch",
   "实时": "Live",
   "已暂停": "Pausiert",
-  "已断开": "Getrennt"
+  "已断开": "Getrennt",
+  "切换侧栏": "Seitenleiste umschalten"
 };

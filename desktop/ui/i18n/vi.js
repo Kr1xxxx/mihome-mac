@@ -1089,5 +1089,6 @@ window.MihomeI18nData["vi"] = {
   "高": "cao",
   "实时": "Trực tiếp",
   "已暂停": "Đã tạm dừng",
-  "已断开": "Đã ngắt kết nối"
+  "已断开": "Đã ngắt kết nối",
+  "切换侧栏": "Bật/tắt thanh bên"
 };

@@ -1089,5 +1089,6 @@ window.MihomeI18nData["sv"] = {
   "高": "hög",
   "实时": "Live",
   "已暂停": "Pausad",
-  "已断开": "Frånkopplad"
+  "已断开": "Frånkopplad",
+  "切换侧栏": "Växla sidopanel"
 };

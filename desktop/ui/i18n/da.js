@@ -1089,5 +1089,6 @@ window.MihomeI18nData["da"] = {
   "高": "høj",
   "实时": "Live",
   "已暂停": "Sat på pause",
-  "已断开": "Afbrudt"
+  "已断开": "Afbrudt",
+  "切换侧栏": "Skift sidepanel"
 };

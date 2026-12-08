@@ -1089,5 +1089,6 @@ window.MihomeI18nData["pt-PT"] = {
   "高": "alto",
   "实时": "Em direto",
   "已暂停": "Em pausa",
-  "已断开": "Desligado"
+  "已断开": "Desligado",
+  "切换侧栏": "Alternar barra lateral"
 };

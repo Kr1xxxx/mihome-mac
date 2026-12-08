@@ -1089,5 +1089,6 @@ window.MihomeI18nData["en"] = {
   "高": "high",
   "实时": "Live",
   "已暂停": "Paused",
-  "已断开": "Disconnected"
+  "已断开": "Disconnected",
+  "切换侧栏": "Toggle sidebar"
 };

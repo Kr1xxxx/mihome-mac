@@ -1089,5 +1089,6 @@ window.MihomeI18nData["fi"] = {
   "高": "korkea",
   "实时": "Suora",
   "已暂停": "Keskeytetty",
-  "已断开": "Yhteys katkesi"
+  "已断开": "Yhteys katkesi",
+  "切换侧栏": "Vaihda sivupalkki"
 };

@@ -1089,5 +1089,6 @@ window.MihomeI18nData["nl"] = {
   "高": "hoog",
   "实时": "Live",
   "已暂停": "Gepauzeerd",
-  "已断开": "Verbroken"
+  "已断开": "Verbroken",
+  "切换侧栏": "Zijbalk schakelen"
 };

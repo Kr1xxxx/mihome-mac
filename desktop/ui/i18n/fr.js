@@ -1089,5 +1089,6 @@ window.MihomeI18nData["fr"] = {
   "高": "haut",
   "实时": "En direct",
   "已暂停": "En pause",
-  "已断开": "Déconnecté"
+  "已断开": "Déconnecté",
+  "切换侧栏": "Basculer la barre latérale"
 };

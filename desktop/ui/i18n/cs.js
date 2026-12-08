@@ -1089,5 +1089,6 @@ window.MihomeI18nData["cs"] = {
   "高": "vysoká",
   "实时": "Živě",
   "已暂停": "Pozastaveno",
-  "已断开": "Odpojeno"
+  "已断开": "Odpojeno",
+  "切换侧栏": "Přepnout postranní panel"
 };

@@ -1089,5 +1089,6 @@ window.MihomeI18nData["ms"] = {
   "高": "tinggi",
   "实时": "Langsung",
   "已暂停": "Dijeda",
-  "已断开": "Terputus"
+  "已断开": "Terputus",
+  "切换侧栏": "Togol bar sisi"
 };

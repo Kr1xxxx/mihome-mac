@@ -90,6 +90,7 @@ const state = {
     : 'auto',
   density: localStorage.getItem('mihome-density') || 'comfortable',
   style: localStorage.getItem('mihome-style') === 'classic' ? 'classic' : 'modern',
+  sidebarCollapsed: localStorage.getItem('mihome-sidebar-collapsed') !== 'false',
   overviewSensorLoading: new Set(), overviewSensorHydrated: new Set(),
   sensorSeries: [], paletteIndex: 0, paletteItems: [],
   statsCache: new Map(), statsRange: localStorage.getItem('mihome-stats-range') || '7d',
@@ -668,7 +669,9 @@ function updateChrome() {
   const home = currentHome()?.name || 'MiHome';
   const room = state.roomFilter === 'all' ? '' : `${roomGroups().find((item) => item.id === state.roomFilter)?.name || ''} · `;
   const pageTitle = MihomeI18n?.t(PAGE_TITLES[state.page] || '总览') || PAGE_TITLES[state.page] || '总览';
-  $('#windowTitle').textContent = `${room}${pageTitle} — ${home}`;
+  $('#windowTitle').textContent = `${room}${pageTitle}`;
+  const camActions = $('#titlebarCameraActions');
+  if (camActions) camActions.hidden = state.page !== 'camera';
   const online = state.devices.filter((device) => device.online).length;
   const physicalCameras = primaryCameras();
   const localCameras = physicalCameras.filter((camera) => camera.online && camera.ip).length;
@@ -713,6 +716,7 @@ function rectsOverlap(a, b, gap = 8) {
 // breakpoint because label width depends on the UI language.
 function fitTopnav() {
   const nav = $('#mainNav');
+  if (!nav || nav.classList.contains('rail-nav')) return;
   const tabs = nav?.querySelector('.topnav-tabs');
   if (!tabs) return;
   const levels = ['compact-caption', 'compact-tabs', 'compact-brand', 'compact-all'];
@@ -6323,8 +6327,29 @@ document.addEventListener('click', (event) => {
   toggleQuickPanel(false);
 });
 
+function applySidebarCollapsed(collapsed) {
+  state.sidebarCollapsed = Boolean(collapsed);
+  localStorage.setItem('mihome-sidebar-collapsed', String(state.sidebarCollapsed));
+  $('#appWindow')?.classList.toggle('sidebar-collapsed', state.sidebarCollapsed);
+  const btn = $('#sidebarToggle');
+  if (btn) {
+    btn.classList.toggle('active', !state.sidebarCollapsed);
+    btn.setAttribute('aria-expanded', String(!state.sidebarCollapsed));
+  }
+}
+
+$('#sidebarToggle')?.addEventListener('click', () => {
+  applySidebarCollapsed(!state.sidebarCollapsed);
+});
+applySidebarCollapsed(state.sidebarCollapsed);
+
 document.addEventListener('keydown', (event) => {
   const modifier = event.metaKey || event.ctrlKey;
+  if (modifier && event.key === '\\') {
+    event.preventDefault();
+    applySidebarCollapsed(!state.sidebarCollapsed);
+    return;
+  }
   if (modifier && event.key.toLowerCase() === 'k') {
     event.preventDefault();
     openPalette();

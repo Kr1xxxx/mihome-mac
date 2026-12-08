@@ -1089,5 +1089,6 @@ window.MihomeI18nData["sk"] = {
   "高": "vysoká",
   "实时": "Naživo",
   "已暂停": "Pozastavené",
-  "已断开": "Odpojené"
+  "已断开": "Odpojené",
+  "切换侧栏": "Prepnúť bočný panel"
 };

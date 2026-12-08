@@ -1089,5 +1089,6 @@ window.MihomeI18nData["pl"] = {
   "高": "wysoki",
   "实时": "Na żywo",
   "已暂停": "Wstrzymano",
-  "已断开": "Rozłączono"
+  "已断开": "Rozłączono",
+  "切换侧栏": "Przełącz pasek boczny"
 };

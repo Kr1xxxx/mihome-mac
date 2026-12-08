@@ -1089,5 +1089,6 @@ window.MihomeI18nData["hu"] = {
   "高": "magas",
   "实时": "Élő",
   "已暂停": "Szüneteltetve",
-  "已断开": "Leválasztva"
+  "已断开": "Leválasztva",
+  "切换侧栏": "Oldalsáv váltása"
 };

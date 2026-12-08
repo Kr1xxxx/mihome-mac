@@ -1089,5 +1089,6 @@ window.MihomeI18nData["nb"] = {
   "高": "høy",
   "实时": "Direkte",
   "已暂停": "Satt på pause",
-  "已断开": "Frakoblet"
+  "已断开": "Frakoblet",
+  "切换侧栏": "Vis/skjul sidefelt"
 };

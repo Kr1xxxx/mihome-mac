@@ -1089,5 +1089,6 @@ window.MihomeI18nData["it"] = {
   "高": "alto",
   "实时": "Dal vivo",
   "已暂停": "In pausa",
-  "已断开": "Disconnesso"
+  "已断开": "Disconnesso",
+  "切换侧栏": "Mostra/nascondi barra laterale"
 };

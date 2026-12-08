@@ -1708,12 +1708,12 @@ test('main window capability and chrome allow mouse dragging without dead zones'
   );
   const html = fs.readFileSync(path.join(root, 'ui/index.html'), 'utf8');
   assert.match(html, /<header[^>]*id="titlebar"[^>]*data-tauri-drag-region/);
+  assert.match(html, /<div[^>]*class="titlebar-left"[^>]*data-tauri-drag-region/);
   assert.match(html, /<span[^>]*class="titlebar-spacer"[^>]*data-tauri-drag-region/);
   assert.match(html, /<div[^>]*id="windowTitle"[^>]*data-tauri-drag-region/);
   assert.match(html, /<div[^>]*class="titlebar-actions"[^>]*data-tauri-drag-region/);
-  assert.match(html, /<span[^>]*id="syncState"[^>]*data-tauri-drag-region/);
-  assert.match(html, /<span[^>]*id="syncText"[^>]*data-tauri-drag-region/);
-  assert.match(html, /<nav[^>]*id="mainNav"[^>]*data-tauri-drag-region/);
+  assert.match(html, /<button[^>]*id="sidebarToggle"/);
+  assert.match(html, /<aside[^>]*id="sidebar"/);
   assert.match(html, /<div[^>]*id="loginLayer"[^>]*data-tauri-drag-region/);
 });
 

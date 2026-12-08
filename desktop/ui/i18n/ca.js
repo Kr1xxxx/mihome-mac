@@ -1089,5 +1089,6 @@ window.MihomeI18nData["ca"] = {
   "高": "alt",
   "实时": "En directe",
   "已暂停": "En pausa",
-  "已断开": "Desconnectat"
+  "已断开": "Desconnectat",
+  "切换侧栏": "Commuta la barra lateral"
 };

@@ -1089,5 +1089,6 @@ window.MihomeI18nData["tr"] = {
   "高": "yüksek",
   "实时": "Canlı",
   "已暂停": "Duraklatıldı",
-  "已断开": "Bağlantı kesildi"
+  "已断开": "Bağlantı kesildi",
+  "切换侧栏": "Kenar çubuğunu aç/kapat"
 };

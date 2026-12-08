@@ -18,141 +18,150 @@
   <script src="i18n.js"></script>
 </head>
 <body data-density="comfortable" data-style="modern">
-  <div class="app-window native" id="appWindow">
+  <div class="app-window native sidebar-collapsed" id="appWindow">
     <header class="titlebar native-titlebar" id="titlebar" data-tauri-drag-region>
-      <span class="titlebar-spacer" aria-hidden="true" data-tauri-drag-region></span>
+      <div class="titlebar-left" data-tauri-drag-region>
+        <span class="titlebar-spacer" aria-hidden="true" data-tauri-drag-region></span>
+        <button class="sidebar-toggle" id="sidebarToggle" type="button" title="切换侧栏" aria-label="切换侧栏" aria-expanded="false">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+            <rect x="2" y="2.5" width="12" height="11" rx="2"/>
+            <line x1="6" y1="2.5" x2="6" y2="13.5"/>
+          </svg>
+        </button>
+      </div>
       <div class="window-title" id="windowTitle" data-tauri-drag-region>总览 — MiHome</div>
       <div class="titlebar-actions" data-tauri-drag-region>
-        <span class="sync-state" id="syncState" data-tauri-drag-region><i data-tauri-drag-region></i><span id="syncText" data-tauri-drag-region>已连接</span></span>
-        <button class="icon-btn log-btn" id="exportLog" title="导出诊断日志" aria-label="导出诊断日志">日志</button>
-        <button class="icon-btn" id="btnMenuBar" title="速控面板 ⌘⇧M" aria-label="打开速控面板" data-icon="menubar"></button>
-        <button class="icon-btn" id="btnTheme" title="切换外观" aria-label="切换外观" data-icon="moon"></button>
-        <button class="search-trigger" id="btnPalette">
-          <span class="search-ic" data-icon="search"></span>
-          <span>搜索设备或场景</span>
-          <kbd>⌘K</kbd>
-        </button>
+        <div class="titlebar-camera-actions" id="titlebarCameraActions" data-tauri-drag-region hidden>
+          <div class="cam-grid-pager" id="camGridPager" hidden>
+            <button id="camGridPrev" class="ghost-btn" type="button" title="上一组" aria-label="上一组" data-icon="left"></button>
+            <span id="camGridPageLabel">1 / 1</span>
+            <button id="camGridNext" class="ghost-btn" type="button" title="下一组" aria-label="下一组" data-icon="right"></button>
+          </div>
+          <button id="camGridToggle" class="tb-mini-btn">宫格</button>
+          <button id="camRemoteGrid" class="tb-mini-btn" title="远程宫格">刷新</button>
+        </div>
       </div>
     </header>
 
-    <nav class="topnav" id="mainNav" aria-label="一级导航" data-tauri-drag-region>
-      <div class="topnav-brand" data-tauri-drag-region>
-        <div class="brand-mark" aria-hidden="true" data-tauri-drag-region>
-          <svg viewBox="0 0 32 32" fill="none">
-            <path d="M5 14.5 16 5l11 9.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
-            <path d="M8.5 13v13h15V13" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
-            <circle cx="16" cy="19" r="2.4" fill="currentColor"/>
-          </svg>
-        </div>
-        <div class="brand-text" data-tauri-drag-region>
-          <strong data-tauri-drag-region>MiHome</strong>
-          <span data-tauri-drag-region>Mac 控制台</span>
-        </div>
-      </div>
-
-      <div class="topnav-tabs">
-        <button class="nav-item active" id="overviewNav" data-nav="overview">
-          <span class="nav-icon" data-icon="grid"></span><span>总览</span>
-        </button>
-        <button class="nav-item" id="cameraNav" data-nav="camera" disabled>
-          <span class="nav-icon" data-icon="camera"></span><span>监控</span>
-          <span class="nav-count" id="cameraCountNav"></span>
-        </button>
-        <button class="nav-item" id="sceneNav" data-nav="scenes" disabled>
-          <span class="nav-icon" data-icon="spark"></span><span>场景</span>
-        </button>
-        <button class="nav-item" id="automationNav" data-nav="automations" disabled>
-          <span class="nav-icon" data-icon="clock"></span><span>自动化</span>
-        </button>
-        <button class="nav-item" id="accessNav" data-nav="access">
-          <span class="nav-icon" data-icon="spark"></span><span>接入</span>
-        </button>
-        <button class="nav-item" id="devicesNav" data-nav="devices" disabled>
-          <span class="nav-icon" data-icon="sliders"></span><span>全部设备</span>
-          <span class="nav-count" id="devicesCount"></span>
-        </button>
-      </div>
-
-      <div class="topnav-context" data-tauri-drag-region>
-        <div class="env-wrap" id="envWrap">
-          <button class="env-capsule" id="envCapsule" type="button" aria-label="家庭环境" aria-expanded="false" aria-controls="envPopover">
-            <span class="env-metric env-temperature" id="envTemperature">
-              <span data-icon="thermometer"></span><b id="envTempValue">--</b>
-            </span>
-            <span class="env-metric env-humidity" id="envHumidity">
-              <span data-icon="drop"></span><b id="envHumidityValue">--</b>
-            </span>
-            <span class="env-divider" aria-hidden="true"></span>
-            <span class="env-metric env-powered" id="envPowered">
-              <span data-icon="power"></span><b id="envPoweredValue">--</b>
-            </span>
-            <span class="env-metric env-consumable" id="envConsumable">
-              <span data-icon="purifier"></span><b id="envConsumableValue">--</b>
-            </span>
-          </button>
-          <div class="env-popover" id="envPopover" hidden>
-            <div class="env-pop-head">
-              <strong>家庭环境</strong>
-              <span id="envPopSource">--</span>
-            </div>
-            <div class="env-pop-grid">
-              <div class="env-pop-item">
-                <span data-icon="thermometer"></span>
-                <div><small>温度</small><strong id="envPopTemp">--</strong></div>
-              </div>
-              <div class="env-pop-item">
-                <span data-icon="drop"></span>
-                <div><small>湿度</small><strong id="envPopHumidity">--</strong></div>
-              </div>
-              <div class="env-pop-item">
-                <span data-icon="power"></span>
-                <div><small>已开启</small><strong id="envPopPowered">--</strong></div>
-              </div>
-              <div class="env-pop-item">
-                <span data-icon="grid"></span>
-                <div><small>在线设备</small><strong id="envPopOnline">--</strong></div>
-              </div>
-              <div class="env-pop-item env-pop-consumable" id="envPopConsumableItem">
-                <span data-icon="purifier"></span>
-                <div><small>耗材不足</small><strong id="envPopConsumable">--</strong></div>
-              </div>
-            </div>
-          </div>
-        </div>
-        <span class="topnav-caption" id="topnavCaption">本地优先 · 云端兜底</span>
-        <label class="home-chip" title="切换家庭">
-          <span class="home-chip-dot"></span>
-          <select id="homeSelect" aria-label="切换家庭"></select>
-          <span class="home-chip-chev">⌄</span>
-        </label>
-      </div>
-    </nav>
-
     <div class="app-body">
-      <aside class="sidebar">
-        <div class="sidebar-section sidebar-rooms">
-          <div class="section-label"><span>空间</span><button class="mini-btn" id="btnAddRoom" title="添加房间" aria-label="添加房间">＋</button></div>
-          <p class="sidebar-hint">按房间快速筛选设备</p>
-          <div class="room-list" id="roomList"></div>
-        </div>
+      <aside class="sidebar" id="sidebar">
+        <div class="sidebar-inner">
+          <div class="sidebar-top-tools">
+            <label class="home-chip" title="切换家庭">
+              <span class="home-chip-dot"></span>
+              <select id="homeSelect" aria-label="切换家庭"></select>
+              <span class="home-chip-chev">⌄</span>
+            </label>
+            <button class="search-trigger rail-search" id="btnPalette">
+              <span class="search-ic" data-icon="search"></span>
+              <span>搜索设备或场景</span>
+              <kbd>⌘K</kbd>
+            </button>
+          </div>
 
-        <div class="sidebar-spacer"></div>
+          <nav class="topnav rail-nav" id="mainNav" aria-label="一级导航">
+            <div class="topnav-tabs rail-tabs">
+              <button class="nav-item" id="cameraNav" data-nav="camera" disabled>
+                <span class="nav-icon" data-icon="camera"></span><span>监控</span>
+                <span class="nav-count" id="cameraCountNav"></span>
+              </button>
+              <button class="nav-item active" id="overviewNav" data-nav="overview">
+                <span class="nav-icon" data-icon="grid"></span><span>总览</span>
+              </button>
+              <button class="nav-item" id="devicesNav" data-nav="devices" disabled>
+                <span class="nav-icon" data-icon="sliders"></span><span>全部设备</span>
+                <span class="nav-count" id="devicesCount"></span>
+              </button>
+              <button class="nav-item" id="sceneNav" data-nav="scenes" disabled>
+                <span class="nav-icon" data-icon="spark"></span><span>场景</span>
+              </button>
+              <button class="nav-item" id="automationNav" data-nav="automations" disabled>
+                <span class="nav-icon" data-icon="clock"></span><span>自动化</span>
+              </button>
+              <button class="nav-item" id="accessNav" data-nav="access">
+                <span class="nav-icon" data-icon="spark"></span><span>接入</span>
+              </button>
+            </div>
 
-        <div class="sidebar-footer">
-          <button class="nav-item subtle" id="btnMenuBar2">
-            <span class="nav-icon" data-icon="menubar"></span><span>速控面板</span><kbd>⌘⇧M</kbd>
-          </button>
-          <button class="nav-item subtle" id="settingsNav" data-nav="settings">
-            <span class="nav-icon" data-icon="gear"></span><span>设置</span>
-          </button>
-          <button class="account" id="accountButton">
-            <span class="avatar" id="accountAvatar">米</span>
-            <span class="account-text"><strong id="accountName">米家账号</strong><small id="accountState">正在连接</small></span>
-            <span class="chev">›</span>
-          </button>
-          <button class="nav-item subtle logout-item" id="logout" hidden>
-            <span class="nav-icon" data-icon="power"></span><span>退出当前账号</span>
-          </button>
+            <div class="topnav-context rail-context">
+              <div class="env-wrap" id="envWrap">
+                <button class="env-capsule" id="envCapsule" type="button" aria-label="家庭环境" aria-expanded="false" aria-controls="envPopover">
+                  <span class="env-metric env-temperature" id="envTemperature">
+                    <span data-icon="thermometer"></span><b id="envTempValue">--</b>
+                  </span>
+                  <span class="env-metric env-humidity" id="envHumidity">
+                    <span data-icon="drop"></span><b id="envHumidityValue">--</b>
+                  </span>
+                  <span class="env-divider" aria-hidden="true"></span>
+                  <span class="env-metric env-powered" id="envPowered">
+                    <span data-icon="power"></span><b id="envPoweredValue">--</b>
+                  </span>
+                  <span class="env-metric env-consumable" id="envConsumable">
+                    <span data-icon="purifier"></span><b id="envConsumableValue">--</b>
+                  </span>
+                </button>
+                <div class="env-popover" id="envPopover" hidden>
+                  <div class="env-pop-head">
+                    <strong>家庭环境</strong>
+                    <span id="envPopSource">--</span>
+                  </div>
+                  <div class="env-pop-grid">
+                    <div class="env-pop-item">
+                      <span data-icon="thermometer"></span>
+                      <div><small>温度</small><strong id="envPopTemp">--</strong></div>
+                    </div>
+                    <div class="env-pop-item">
+                      <span data-icon="drop"></span>
+                      <div><small>湿度</small><strong id="envPopHumidity">--</strong></div>
+                    </div>
+                    <div class="env-pop-item">
+                      <span data-icon="power"></span>
+                      <div><small>已开启</small><strong id="envPopPowered">--</strong></div>
+                    </div>
+                    <div class="env-pop-item">
+                      <span data-icon="grid"></span>
+                      <div><small>在线设备</small><strong id="envPopOnline">--</strong></div>
+                    </div>
+                    <div class="env-pop-item env-pop-consumable" id="envPopConsumableItem">
+                      <span data-icon="purifier"></span>
+                      <div><small>耗材不足</small><strong id="envPopConsumable">--</strong></div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <span class="topnav-caption" id="topnavCaption" hidden>本地优先 · 云端兜底</span>
+            </div>
+          </nav>
+
+          <div class="sidebar-section sidebar-rooms">
+            <div class="section-label"><span>空间</span><button class="mini-btn" id="btnAddRoom" title="添加房间" aria-label="添加房间">＋</button></div>
+            <div class="room-list" id="roomList"></div>
+          </div>
+
+          <div class="sidebar-spacer"></div>
+
+          <div class="sidebar-footer">
+            <div class="rail-tool-row">
+              <button class="icon-btn log-btn" id="exportLog" title="导出诊断日志" aria-label="导出诊断日志">日志</button>
+              <button class="icon-btn" id="btnMenuBar" title="速控面板 ⌘⇧M" aria-label="打开速控面板" data-icon="menubar"></button>
+              <button class="icon-btn" id="btnTheme" title="切换外观" aria-label="切换外观" data-icon="moon"></button>
+            </div>
+            <button class="nav-item subtle" id="btnMenuBar2" hidden>
+              <span class="nav-icon" data-icon="menubar"></span><span>速控面板</span><kbd>⌘⇧M</kbd>
+            </button>
+            <button class="nav-item subtle" id="settingsNav" data-nav="settings">
+              <span class="nav-icon" data-icon="gear"></span><span>设置</span>
+            </button>
+            <button class="account" id="accountButton">
+              <span class="avatar" id="accountAvatar">米</span>
+              <span class="account-text"><strong id="accountName">米家账号</strong><small id="accountState">正在连接</small></span>
+              <span class="sync-state" id="syncState"><i></i><span id="syncText">已连接</span></span>
+              <span class="chev">›</span>
+            </button>
+            <button class="nav-item subtle logout-item" id="logout" hidden>
+              <span class="nav-icon" data-icon="power"></span><span>退出当前账号</span>
+            </button>
+          </div>
         </div>
       </aside>
 
@@ -179,20 +188,10 @@
         </section>
 
         <section id="cameraView" class="page camera-page" hidden>
-          <div class="page-head">
+          <div class="page-head camera-page-head" hidden>
             <div>
               <div class="eyebrow" id="cameraEyebrow">实时监控</div>
               <h1 class="page-title">监控</h1>
-              <p class="page-sub">同一局域网内优先直连；远程通道受网络、relay 与设备固件影响。</p>
-            </div>
-            <div class="head-actions">
-              <div class="cam-grid-pager" id="camGridPager" hidden>
-                <button id="camGridPrev" class="ghost-btn" type="button" title="上一组" aria-label="上一组" data-icon="left"></button>
-                <span id="camGridPageLabel">1 / 1</span>
-                <button id="camGridNext" class="ghost-btn" type="button" title="下一组" aria-label="下一组" data-icon="right"></button>
-              </div>
-              <button id="camGridToggle" class="ghost-btn">宫格</button>
-              <button id="camRemoteGrid" class="primary-btn">远程宫格</button>
             </div>
           </div>
 
