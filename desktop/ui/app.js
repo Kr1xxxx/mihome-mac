@@ -97,7 +97,7 @@ const state = {
   polling: false, loggedIn: false, cameras: [], cameraStreams: [], cameraGrid: false, cameraGridPage: 0,
   selectedCameraDid: null, roomFilter: 'all', activeCamera: null, remoteActive: false,
   deviceFilter: 'all', deviceQuery: '', cameraQuery: '', cameraSessionStartedAt: null, cameraPaused: false,
-  remoteWatch: null, remoteWatches: [], cameraWatches: new Map(),
+  remoteWatch: null, remoteWatches: [], cameraWatches: new Map(), cameraRecoveringUntil: new Map(),
   cameraTiles: new Map(), pausedTiles: new Set(), stoppedTiles: new Set(),
   cameraGeneration: 0, cameraControlsRequest: 0,
   cameraStopSequence: 0, cameraStopping: null,
@@ -213,8 +213,16 @@ function attachCameraStream(video, stream, camera, generation, onStall) {
     video.play().catch(() => {});
     return;
   }
-  const transportCleanup = window.MiCameraPlayer.play(video, stream, {
+  const effectiveStream = state.cameraGrid && stream.mse_webrtc_url
+    ? { ...stream, prefer_mse: true }
+    : stream;
+  const transportCleanup = window.MiCameraPlayer.play(video, effectiveStream, {
     onMode: (mode, detail) => {
+      if (camera?.did) {
+        const until = Date.now() + 3000;
+        const prev = state.cameraRecoveringUntil.get(camera.did) || 0;
+        if (until > prev) state.cameraRecoveringUntil.set(camera.did, until);
+      }
       log.info('Camera', `${name} 播放模式：${mode}${detail ? `（${detail}）` : ''}`);
     },
     onError: (mode, error) => {
@@ -226,6 +234,11 @@ function attachCameraStream(video, stream, camera, generation, onStall) {
     },
     onDiagnostics: (mode, detail) => {
       const reason = detail?.reason || '';
+      if (camera?.did && mode === 'webrtc' && reason === 'restart') {
+        const until = Date.now() + 9000;
+        const prev = state.cameraRecoveringUntil.get(camera.did) || 0;
+        if (until > prev) state.cameraRecoveringUntil.set(camera.did, until);
+      }
       const importantAudio = mode === 'audio'
         && ['track', 'connected', 'enabled', 'playing', 'signal', 'play rejected', 'failed'].includes(reason);
       const importantVideo = mode === 'webrtc'
@@ -5013,6 +5026,7 @@ function buildGridTile(camera, { remote, onRetry, onStop }) {
       const wasAutoFrozen = Boolean(controller.autoFrozen);
       controller.autoFrozen = false;
       state.pausedTiles.delete(camera.did);
+      delete video.dataset.userPaused;
       if (wasAutoFrozen && !video.paused) {
         controller.setState('reconnecting', '重连中');
         onRetry?.();
@@ -5026,6 +5040,7 @@ function buildGridTile(camera, { remote, onRetry, onStop }) {
     } else {
       controller.autoFrozen = false;
       state.pausedTiles.add(camera.did);
+      video.dataset.userPaused = '1';
       video.pause();
       controller.setState('paused');
     }
@@ -5349,15 +5364,26 @@ function syncCameraFrozenState(camera, frozen) {
   }
 }
 
+let offlineAlertTimer = null;
 window.addEventListener('offline', () => {
-  if (state.page !== 'camera') return;
-  for (const [did, target] of state.cameraTiles.entries()) {
-    if (state.stoppedTiles.has(did) || state.pausedTiles.has(did)) continue;
-    target.autoFrozen = true;
-    target.setState('signal-lost', '信号中断');
-  }
-  if (!state.cameraGrid && state.activeCamera && !state.cameraPaused) {
-    syncCameraFrozenState(state.activeCamera, true);
+  if (offlineAlertTimer) clearTimeout(offlineAlertTimer);
+  offlineAlertTimer = setTimeout(() => {
+    offlineAlertTimer = null;
+    if (navigator.onLine !== false || state.page !== 'camera') return;
+    for (const [did, target] of state.cameraTiles.entries()) {
+      if (state.stoppedTiles.has(did) || state.pausedTiles.has(did)) continue;
+      target.autoFrozen = true;
+      target.setState('signal-lost', '信号中断');
+    }
+    if (!state.cameraGrid && state.activeCamera && !state.cameraPaused) {
+      syncCameraFrozenState(state.activeCamera, true);
+    }
+  }, 3000);
+});
+window.addEventListener('online', () => {
+  if (offlineAlertTimer) {
+    clearTimeout(offlineAlertTimer);
+    offlineAlertTimer = null;
   }
 });
 
@@ -5427,7 +5453,7 @@ function watchRemote(video, camera, onStall, generation) {
     onStall();
   };
   const timer = setInterval(() => {
-    if (generation !== state.cameraGeneration || !state.cameraStreams.some((stream) => stream.id === camera.did)) {
+    if (generation !== state.cameraGeneration || state.stoppedTiles.has(camera.did) || !state.cameraStreams.some((stream) => stream.id === camera.did)) {
       removeWatch();
       return;
     }
@@ -5500,6 +5526,11 @@ function watchRemote(video, camera, onStall, generation) {
       if (hadFrames && !lastProgressAt) lastProgressAt = now;
       const frozenFor = lastProgressAt ? now - lastProgressAt : 0;
       if (hadFrames && frozenFor >= CAMERA_FREEZE_PAUSED_MS) {
+        const recoveringUntil = state.cameraRecoveringUntil.get(camera.did) || 0;
+        if (now < recoveringUntil) {
+          stalled = 0;
+          return;
+        }
         if (!frozenPaused) {
           frozenPaused = true;
           syncCameraFrozenState(camera, true);
@@ -5530,13 +5561,25 @@ async function restartRemoteCamera(camera, video, generation) {
   log.warn('Camera', `远程画面重连：${camera.name}`);
   $('#camHint').textContent = `${camera.name} 画面停住，正在重连…`;
   try {
+    // Detach the existing player before stopping go2rtc so it does not keep
+    // polling a dead localhost port and paint a false red error state.
+    const previousPlayer = state.videoPlayers.get(video);
+    if (previousPlayer) {
+      previousPlayer();
+      state.videoPlayers.delete(video);
+      state.streamCleanups.delete(previousPlayer);
+    }
     await invoke('camera_remote_stop', { did: camera.did }).catch(() => {});
     await new Promise((resolve) => setTimeout(resolve, 1200));
-    if (generation !== state.cameraGeneration) return;
+    if (generation !== state.cameraGeneration || state.stoppedTiles.has(camera.did)) return;
     const stream = await invoke('camera_remote_start', {
       did: camera.did, quality: 1, audio: !state.cameraGrid && isPrimaryLens(camera),
     });
     if (generation !== state.cameraGeneration) return;
+    if (state.stoppedTiles.has(camera.did)) {
+      invoke('camera_remote_stop', { did: camera.did }).catch(() => {});
+      return;
+    }
     state.cameraStreams = state.cameraStreams.map((item) => item.id === camera.did ? stream : item);
     video.muted = state.remoteAudio.get(camera.did) !== true;
     attachCameraStream(
@@ -5662,6 +5705,7 @@ async function runStopCamera(reason) {
   for (const timer of state.remoteWatches) clearInterval(timer);
   state.remoteWatches = [];
   state.cameraWatches.clear();
+  state.cameraRecoveringUntil.clear();
   state.cameraTiles.clear();
   state.pausedTiles.clear();
   state.stoppedTiles.clear();

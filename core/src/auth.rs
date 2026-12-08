@@ -145,6 +145,7 @@ fn make_ua(pass_o: &str) -> String {
 fn make_client() -> Result<(Client, Arc<Jar>)> {
     let jar = Arc::new(Jar::default());
     let client = Client::builder()
+        .no_proxy()
         .cookie_provider(jar.clone())
         .gzip(true)
         .timeout(Duration::from_secs(30))

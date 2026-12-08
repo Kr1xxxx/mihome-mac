@@ -42,9 +42,9 @@ impl RelaySession {
         if servers.is_empty() {
             return Err(anyhow!("摄像头没有返回 rendezvous 服务器"));
         }
-        let socket = UdpSocket::bind("0.0.0.0:0").context("创建 UDP socket 失败")?;
+        let (socket, direct_ip) = create_direct_udp_socket().context("创建 UDP socket 失败")?;
         socket.set_read_timeout(Some(Duration::from_millis(300)))?;
-        let local_ip = discover_local_ip(&servers[0]);
+        let local_ip = direct_ip.or_else(|| discover_local_ip(&servers[0]));
         Ok(Self {
             uid,
             servers,
@@ -277,6 +277,159 @@ impl RelaySession {
         }
         Ok(false)
     }
+}
+
+fn create_direct_udp_socket() -> std::io::Result<(UdpSocket, Option<std::net::Ipv4Addr>)> {
+    let socket = UdpSocket::bind("0.0.0.0:0")?;
+    #[cfg(target_os = "macos")]
+    if let Some((iface, ip)) = discover_physical_interface() {
+        if bind_socket_to_interface(&socket, &iface) {
+            app_log::info(
+                "Relay",
+                format!("已绑定物理直连网卡（绕过 VPN/TUN）：iface={iface} ip={ip}"),
+            );
+            return Ok((socket, Some(ip)));
+        }
+    }
+    Ok((socket, None))
+}
+
+#[cfg(target_os = "macos")]
+fn discover_physical_interface() -> Option<(String, std::net::Ipv4Addr)> {
+    let output = std::process::Command::new("/sbin/ifconfig").output().ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    parse_physical_interface(&String::from_utf8_lossy(&output.stdout))
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn parse_physical_interface(ifconfig_output: &str) -> Option<(String, std::net::Ipv4Addr)> {
+    let mut candidates: Vec<(u8, String, std::net::Ipv4Addr)> = Vec::new();
+    let mut current_name: Option<String> = None;
+    let mut current_eligible = false;
+    let mut current_ip: Option<std::net::Ipv4Addr> = None;
+    let mut current_inactive = false;
+
+    let flush = |name: &mut Option<String>,
+                 eligible: &mut bool,
+                 ip: &mut Option<std::net::Ipv4Addr>,
+                 inactive: &mut bool,
+                 out: &mut Vec<(u8, String, std::net::Ipv4Addr)>| {
+        if let (Some(iface), Some(addr)) = (name.take(), ip.take()) {
+            if *eligible && !*inactive {
+                let priority = if iface == "en0" {
+                    0
+                } else if iface.starts_with("en") {
+                    1
+                } else {
+                    2
+                };
+                out.push((priority, iface, addr));
+            }
+        }
+        *eligible = false;
+        *inactive = false;
+    };
+
+    for line in ifconfig_output.lines() {
+        if !line.starts_with([' ', '\t']) {
+            flush(
+                &mut current_name,
+                &mut current_eligible,
+                &mut current_ip,
+                &mut current_inactive,
+                &mut candidates,
+            );
+            if let Some((iface, rest)) = line.split_once(':') {
+                let iface = iface.trim();
+                let is_virtual = iface.starts_with("lo")
+                    || iface.starts_with("utun")
+                    || iface.starts_with("tun")
+                    || iface.starts_with("tap")
+                    || iface.starts_with("ppp")
+                    || iface.starts_with("ipsec")
+                    || iface.starts_with("gif")
+                    || iface.starts_with("stf")
+                    || iface.starts_with("awdl")
+                    || iface.starts_with("llw")
+                    || iface.starts_with("anpi")
+                    || iface.starts_with("bridge")
+                    || iface.starts_with("ap");
+                let has_up = rest.contains("UP") && rest.contains("RUNNING");
+                let is_p2p_or_lo = rest.contains("POINTOPOINT") || rest.contains("LOOPBACK");
+                current_name = Some(iface.to_string());
+                current_eligible = !is_virtual && has_up && !is_p2p_or_lo;
+            }
+            continue;
+        }
+        let trimmed = line.trim();
+        if trimmed == "status: inactive" {
+            current_inactive = true;
+            continue;
+        }
+        if current_ip.is_none() {
+            if let Some(rest) = trimmed.strip_prefix("inet ") {
+                if let Some(ip_str) = rest.split_whitespace().next() {
+                    if let Ok(ip) = ip_str.parse::<std::net::Ipv4Addr>() {
+                        let [a, b, _, _] = ip.octets();
+                        let is_fake_ip = a == 198 && (b == 18 || b == 19);
+                        if !ip.is_loopback() && !ip.is_link_local() && !ip.is_unspecified() && !is_fake_ip {
+                            current_ip = Some(ip);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    flush(
+        &mut current_name,
+        &mut current_eligible,
+        &mut current_ip,
+        &mut current_inactive,
+        &mut candidates,
+    );
+
+    candidates.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+    candidates.into_iter().next().map(|(_, iface, ip)| (iface, ip))
+}
+
+#[cfg(target_os = "macos")]
+fn bind_socket_to_interface(socket: &UdpSocket, iface: &str) -> bool {
+    use std::ffi::CString;
+    use std::os::fd::AsRawFd;
+
+    const IPPROTO_IP: i32 = 0;
+    const IP_BOUND_IF: i32 = 25;
+
+    extern "C" {
+        fn if_nametoindex(ifname: *const std::ffi::c_char) -> u32;
+        fn setsockopt(
+            socket: i32,
+            level: i32,
+            name: i32,
+            value: *const std::ffi::c_void,
+            option_len: u32,
+        ) -> i32;
+    }
+
+    let Ok(cname) = CString::new(iface) else {
+        return false;
+    };
+    let index = unsafe { if_nametoindex(cname.as_ptr()) };
+    if index == 0 {
+        return false;
+    }
+    let rc = unsafe {
+        setsockopt(
+            socket.as_raw_fd(),
+            IPPROTO_IP,
+            IP_BOUND_IF,
+            (&index as *const u32).cast(),
+            std::mem::size_of::<u32>() as u32,
+        )
+    };
+    rc == 0
 }
 
 fn discover_local_ip(server: &str) -> Option<std::net::Ipv4Addr> {
@@ -685,5 +838,21 @@ mod tests {
         assert_eq!(u32::from_le_bytes(message[12..16].try_into().unwrap()), 0);
         assert!(discontinuity);
         assert!(queue_delay < MEDIA_QUEUE_MAX_AGE);
+    }
+
+    #[test]
+    fn parse_physical_interface_skips_vpn_tun_and_picks_en0() {
+        let sample = "\
+lo0: flags=8049<UP,LOOPBACK,RUNNING,MULTICAST> mtu 16384
+\tinet 127.0.0.1 netmask 0xff000000
+utun4: flags=8051<UP,POINTOPOINT,RUNNING,MULTICAST> mtu 9000
+\tinet 198.18.0.1 --> 198.18.0.1 netmask 0xfffffffc
+en0: flags=8863<UP,BROADCAST,SMART,RUNNING,SIMPLEX,MULTICAST> mtu 1500
+\tinet 192.168.5.7 netmask 0xffffff00 broadcast 192.168.5.255
+\tstatus: active
+";
+        let picked = parse_physical_interface(sample).expect("physical interface");
+        assert_eq!(picked.0, "en0");
+        assert_eq!(picked.1, std::net::Ipv4Addr::new(192, 168, 5, 7));
     }
 }

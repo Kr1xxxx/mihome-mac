@@ -208,6 +208,15 @@
         if (closed || !sourceBuffer?.buffered?.length) return;
         const end = sourceBuffer.buffered.end(sourceBuffer.buffered.length - 1);
         const start = sourceBuffer.buffered.start(0);
+        if (video.dataset?.userPaused === '1') {
+          const keepBefore = Math.max(start, end - 4);
+          const now = Date.now();
+          if (keepBefore - start > 2 && now - lastTrimAt >= MSE_LIVE_TRIM_INTERVAL) {
+            lastTrimAt = now;
+            try { sourceBuffer.remove(start, keepBefore); } catch (_) {}
+          }
+          return;
+        }
         if (video.currentTime < start || video.currentTime === 0) {
           video.currentTime = Math.max(start, end - 0.08);
         }
@@ -246,7 +255,7 @@
       };
 
       const jumpToLive = (reason, force = false) => {
-        if (closed || !sourceBuffer?.buffered?.length) return;
+        if (closed || !sourceBuffer?.buffered?.length || video.dataset?.userPaused === '1') return;
         const start = sourceBuffer.buffered.start(0);
         const end = sourceBuffer.buffered.end(sourceBuffer.buffered.length - 1);
         const before = video.currentTime;

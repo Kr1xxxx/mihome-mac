@@ -146,6 +146,7 @@ impl Default for SpecRegistry {
 impl SpecRegistry {
     pub fn with_cache_path(cache_path: PathBuf) -> Self {
         let client = Client::builder()
+            .no_proxy()
             .timeout(Duration::from_secs(15))
             .user_agent("MiHome-Mac/0.1")
             .build()

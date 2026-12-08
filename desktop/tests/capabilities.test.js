@@ -1758,3 +1758,21 @@ test('grid tiles expose a 6-dot drag handle to swap positions without restarting
   assert.match(css, /\.cam-tile-drag\s*\{[\s\S]*?cursor:\s*grab;/);
   assert.match(css, /\.cam-tile\.drop-target\s*\{/);
 });
+
+test('remote grid prefers MSE, avoids watchdog/player reconnect fighting, and backend forces direct physical network', () => {
+  const root = path.resolve(__dirname, '..');
+  const app = fs.readFileSync(path.join(root, 'ui/app.js'), 'utf8');
+  const player = fs.readFileSync(path.join(root, 'ui/camera-player.js'), 'utf8');
+  const relay = fs.readFileSync(path.join(root, '../core/src/relay.rs'), 'utf8');
+  const auth = fs.readFileSync(path.join(root, '../core/src/auth.rs'), 'utf8');
+  const spec = fs.readFileSync(path.join(root, '../core/src/spec.rs'), 'utf8');
+
+  assert.match(app, /const effectiveStream = state\.cameraGrid && stream\.mse_webrtc_url\s*\?\s*\{ \.\.\.stream, prefer_mse: true \}\s*:\s*stream;/);
+  assert.match(app, /const previousPlayer = state\.videoPlayers\.get\(video\);[\s\S]*?previousPlayer\(\);[\s\S]*?camera_remote_stop/);
+  assert.match(app, /state\.cameraRecoveringUntil\.set\(camera\.did/);
+  assert.match(player, /video\.dataset\?\.userPaused === '1'/);
+  assert.match(relay, /const IP_BOUND_IF: i32 = 25;/);
+  assert.match(relay, /bind_socket_to_interface/);
+  assert.match(auth, /Client::builder\(\)\s*\.no_proxy\(\)/);
+  assert.match(spec, /Client::builder\(\)\s*\.no_proxy\(\)/);
+});
