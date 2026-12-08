@@ -133,7 +133,7 @@ try {
   await pageEval(cdp, `window.__MIHOME_RELOAD_PROBE__ = 1; localStorage.setItem('mihome.language', 'zh-Hans'); location.reload(); true`);
   await waitFor(() => pageEval(cdp, `document.readyState === 'complete' && window.__MIHOME_RELOAD_PROBE__ === undefined`));
   try {
-    await waitForSelector('#overviewView .page-head');
+    await waitForSelector('#cameraView .page-head');
   } catch (error) {
     const bootState = await pageEval(cdp, `(() => ({
       readyState: document.readyState,
@@ -193,6 +193,9 @@ try {
   for (let round = 1; round <= rounds; round += 1) {
     await pageEval(cdp, `window.__MIHOME_RELOAD_PROBE__ = 1; location.reload(); true`);
     await waitFor(() => pageEval(cdp, `document.readyState === 'complete' && window.__MIHOME_RELOAD_PROBE__ === undefined`));
+    await waitForSelector('#cameraView .page-head');
+    await waitForSelector('#camGrid .cam-tile .cam-tile-bar');
+    await click('#overviewNav');
     await waitForSelector('#overviewView .page-head');
 
     const overview = await pageEval(cdp, `({
@@ -1423,6 +1426,8 @@ try {
       const rtl = code === 'ar' || code === 'he';
       await pageEval(cdp, `window.__MIHOME_RELOAD_PROBE__ = 1; localStorage.setItem('mihome.language', ${JSON.stringify(code)}); location.reload(); true`);
       await waitFor(() => pageEval(cdp, `document.readyState === 'complete' && window.__MIHOME_RELOAD_PROBE__ === undefined`));
+      await waitForSelector('#cameraView .page-head');
+      await click('#overviewNav');
       await waitForSelector('#overviewView .page-head');
       await waitFor(() => pageEval(
         cdp,

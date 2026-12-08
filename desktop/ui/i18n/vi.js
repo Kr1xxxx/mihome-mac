@@ -1086,5 +1086,8 @@ window.MihomeI18nData["vi"] = {
   "灯": "đèn",
   "秒": "giây",
   "米": "mét",
-  "高": "cao"
+  "高": "cao",
+  "实时": "Trực tiếp",
+  "已暂停": "Đã tạm dừng",
+  "已断开": "Đã ngắt kết nối"
 };

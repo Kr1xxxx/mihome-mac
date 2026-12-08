@@ -1086,5 +1086,8 @@ window.MihomeI18nData["sk"] = {
   "灯": "lampa",
   "秒": "sekúnd",
   "米": "metrov",
-  "高": "vysoká"
+  "高": "vysoká",
+  "实时": "Naživo",
+  "已暂停": "Pozastavené",
+  "已断开": "Odpojené"
 };

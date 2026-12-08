@@ -1,6 +1,6 @@
 const $ = (selector) => document.querySelector(selector);
 const SPEC_BATCH_SIZE = 128;
-const MAX_REMOTE_STREAMS = 6;
+const MAX_REMOTE_STREAMS = 4;
 // Every local grid tile runs its own go2rtc + ffmpeg transcode, so large
 // accounts page through cameras instead of opening every stream at once.
 const MAX_LOCAL_GRID_STREAMS = 9;
@@ -96,6 +96,7 @@ const state = {
   selectedCameraDid: null, roomFilter: 'all', activeCamera: null, remoteActive: false,
   deviceFilter: 'all', deviceQuery: '', cameraQuery: '', cameraSessionStartedAt: null, cameraPaused: false,
   remoteWatch: null, remoteWatches: [], cameraWatches: new Map(),
+  cameraTiles: new Map(), pausedTiles: new Set(),
   cameraGeneration: 0, cameraControlsRequest: 0,
   cameraStopSequence: 0, cameraStopping: null,
   cameraQueue: Promise.resolve(),
@@ -558,10 +559,14 @@ async function loadHomes() {
       setStatus('登录成功，但账号下没有家庭');
       return;
     }
-    await loadDevices();
+    await Promise.all([loadDevices(), loadCameras()]);
     if (generation !== state.accountGeneration) return;
-    await showOverview();
-    Promise.allSettled([loadScenes(), loadCameras(), loadAutomations()]).then(() => {
+    if (state.cameras.some((camera) => camera.online)) {
+      await showCameras({ autoStartGrid: true });
+    } else {
+      await showOverview();
+    }
+    Promise.allSettled([loadScenes(), loadAutomations()]).then(() => {
       if (state.page === 'overview') renderOverview(true);
     });
     await syncAccountLabel();
@@ -3109,10 +3114,19 @@ async function showAutomations() {
   await loadAutomations();
 }
 
-async function showCameras() {
+async function showCameras(options = {}) {
   if (!state.loggedIn) return;
   showView('camera');
   await loadCameras({ background: true });
+  if (
+    options.autoStartGrid
+    && state.page === 'camera'
+    && !state.cameraStreams.length
+    && !state.activeCamera
+    && state.cameras.some((camera) => camera.online)
+  ) {
+    startCameraGrid(true, 0);
+  }
 }
 
 async function showSettings() {
@@ -4284,7 +4298,8 @@ function updateCameraStage(camera, stream, remote) {
   $('#camLocalButton').classList.toggle('active', !remote && Boolean(camera.ip));
   $('#camRemoteButton').classList.toggle('active', Boolean(remote));
   $('#camLivePill').classList.toggle('replay', !camera.online);
-  $('#camLivePill').innerHTML = `<i></i>${camera.online ? 'LIVE' : 'OFFLINE'}`;
+  $('#camLivePill').classList.toggle('paused', state.cameraPaused);
+  $('#camLivePill').innerHTML = `<i></i>${!camera.online ? 'OFFLINE' : state.cameraPaused ? uiText('已暂停') : uiText('实时')}`;
   const ptz = $('#camPtzOverlay');
   const supportsPtz = isPrimaryLens(camera) && !String(camera.model || '').includes('039a01');
   ptz.hidden = !remote || !supportsPtz;
@@ -4393,13 +4408,13 @@ async function startRemoteCameraSetNow(cameras, grid) {
     $('#camControls').hidden = true;
     tiles = new Map();
     for (const camera of selected) {
-      const tile = el('div', 'cam-tile');
-      bindGridTile(tile, camera, true);
-      tile.append(el('span', 'cam-tile-title', cameraDisplayName(camera)));
-      const status = el('span', 'cam-tile-status', '正在连接…');
-      tile.append(status);
-      $('#camGrid').append(tile);
-      tiles.set(camera.did, { tile, status, video: null });
+      const target = buildGridTile(camera, {
+        remote: true,
+        onRetry: () => retryRemoteTile(camera, target, generation),
+      });
+      $('#camGrid').append(target.tile);
+      tiles.set(camera.did, target);
+      state.cameraTiles.set(camera.did, target);
     }
   } else {
     singleVideo = $('#camVideo');
@@ -4428,18 +4443,9 @@ async function startRemoteCameraSetNow(cameras, grid) {
       if (grid) {
         const target = tiles.get(camera.did);
         if (!target) return stream;
-        const video = document.createElement('video');
-        video.autoplay = true;
-        video.muted = true;
-        video.playsInline = true;
-        video.onerror = () => {
-          log.error('Camera', `远程宫格播放失败：${camera.name}`);
-          target.status.textContent = '播放失败';
-          target.status.hidden = false;
-        };
+        const video = createTileVideo(camera, target, true);
         target.status.hidden = true;
-        target.video = video;
-        target.tile.append(video);
+        target.bindVideo(video);
         attachCameraStream(
           video,
           stream,
@@ -4480,8 +4486,7 @@ async function startRemoteCameraSetNow(cameras, grid) {
       if (grid) {
         const target = tiles.get(camera.did);
         if (target) {
-          target.status.textContent = '连接失败';
-          target.status.hidden = false;
+          target.setState('error', '连接失败');
         }
       }
       log.error('Camera', `远程画面失败：${camera.name} ${String(error)}`);
@@ -4744,6 +4749,171 @@ async function diagnoseLocalTimeout(camera, video, generation) {
   }
 }
 
+const TILE_STATE_META = Object.freeze({
+  connecting: { label: '连接中', action: 'pause', disabled: true },
+  live: { label: '实时', action: 'pause', disabled: false },
+  paused: { label: '已暂停', action: 'resume', disabled: false },
+  reconnecting: { label: '重连中', action: 'retry', disabled: false },
+  error: { label: '已断开', action: 'retry', disabled: false },
+});
+
+function buildGridTile(camera, { remote, onRetry }) {
+  const tile = el('div', 'cam-tile');
+  tile.dataset.did = camera.did;
+  bindGridTile(tile, camera, remote);
+  const stage = el('div', 'cam-tile-stage');
+  stage.append(el('span', 'cam-tile-title', cameraDisplayName(camera)));
+  const status = el('span', 'cam-tile-status', '正在连接…');
+  const pausedTag = el('span', 'cam-tile-paused-tag', '已暂停');
+  pausedTag.hidden = true;
+  stage.append(status, pausedTag);
+
+  const bar = el('div', 'cam-tile-bar');
+  const badge = el('span', 'cam-tile-badge');
+  const led = el('i', 'cam-tile-led');
+  led.setAttribute('aria-hidden', 'true');
+  const stateLabel = el('span', 'cam-tile-state-label', '连接中');
+  badge.append(led, stateLabel);
+  const transport = el('span', 'cam-tile-transport', remote ? '远程' : '本地');
+  const actionBtn = el('button', 'cam-tile-btn');
+  actionBtn.type = 'button';
+  actionBtn.dataset.tileAction = 'toggle-pause';
+  bar.append(badge, transport, actionBtn);
+  tile.append(stage, bar);
+
+  const controller = {
+    tile,
+    stage,
+    status,
+    pausedTag,
+    bar,
+    badge,
+    stateLabel,
+    actionBtn,
+    video: null,
+    state: 'connecting',
+    setState(next, overlayText) {
+      const meta = TILE_STATE_META[next] || TILE_STATE_META.connecting;
+      controller.state = next;
+      tile.dataset.tileState = next;
+      badge.dataset.state = next;
+      stateLabel.textContent = uiText(meta.label);
+      pausedTag.hidden = next !== 'paused';
+      if (next === 'live' || next === 'paused' || (next === 'connecting' && controller.video)) {
+        status.hidden = true;
+      } else {
+        if (overlayText) status.textContent = uiText(overlayText);
+        status.hidden = false;
+      }
+      actionBtn.disabled = meta.disabled;
+      if (meta.action === 'resume') {
+        actionBtn.innerHTML = `${uiIcon('play')}<span>${esc(uiText('继续'))}</span>`;
+      } else if (meta.action === 'retry') {
+        actionBtn.innerHTML = `<span>${esc(uiText('重试'))}</span>`;
+      } else {
+        actionBtn.innerHTML = `${uiIcon('pause')}<span>${esc(uiText('暂停'))}</span>`;
+      }
+    },
+    bindVideo(video) {
+      if (controller.video && controller.video !== video) {
+        controller.video.remove();
+      }
+      controller.video = video;
+      stage.append(video);
+      if (video.readyState >= 2 && !video.paused && !state.pausedTiles.has(camera.did)) {
+        controller.setState('live');
+      }
+    },
+  };
+
+  actionBtn.onclick = (event) => {
+    event.stopPropagation();
+    const meta = TILE_STATE_META[controller.state] || TILE_STATE_META.connecting;
+    if (meta.action === 'retry') {
+      state.pausedTiles.delete(camera.did);
+      controller.setState('reconnecting', '重连中');
+      onRetry?.();
+      return;
+    }
+    const video = controller.video;
+    if (!video) return;
+    if (controller.state === 'paused') {
+      state.pausedTiles.delete(camera.did);
+      controller.setState(video.readyState >= 2 ? 'live' : 'connecting');
+      video.play().catch((error) => {
+        log.warn('Camera', `继续播放失败：${error}`);
+        controller.setState('error', '播放失败');
+      });
+    } else {
+      state.pausedTiles.add(camera.did);
+      video.pause();
+      controller.setState('paused');
+    }
+  };
+
+  controller.setState('connecting', '正在连接…');
+  return controller;
+}
+
+function createTileVideo(camera, target, remote) {
+  const video = document.createElement('video');
+  video.autoplay = true;
+  video.muted = true;
+  video.playsInline = true;
+  const markLive = () => {
+    if (state.pausedTiles.has(camera.did) || video.paused) return;
+    target.setState('live');
+  };
+  video.addEventListener('playing', markLive);
+  video.addEventListener('loadeddata', markLive);
+  video.addEventListener('pause', () => {
+    if (state.pausedTiles.has(camera.did)) {
+      target.setState('paused');
+    }
+  });
+  video.onerror = () => {
+    log.error('Camera', remote ? `远程宫格播放失败：${camera.name}` : `本地宫格播放失败：${camera.name}`);
+    target.setState('error', '播放失败');
+  };
+  return video;
+}
+
+async function retryRemoteTile(camera, target, generation) {
+  if (!camera || generation !== state.cameraGeneration) return;
+  const existingTimer = state.restartTimers.get(camera.did);
+  if (existingTimer) clearTimeout(existingTimer);
+  state.restartTimers.delete(camera.did);
+  state.restartAttempts.delete(camera.did);
+  if (target.video) {
+    restartRemoteCamera(camera, target.video, generation);
+    return;
+  }
+  try {
+    const stream = await invoke('camera_remote_start', {
+      did: camera.did, quality: 1, audio: false,
+    });
+    if (generation !== state.cameraGeneration) return;
+    state.cameraStreams = [
+      ...state.cameraStreams.filter((item) => item.id !== stream.id),
+      stream,
+    ];
+    const video = createTileVideo(camera, target, true);
+    target.bindVideo(video);
+    attachCameraStream(
+      video,
+      stream,
+      camera,
+      generation,
+      () => restartRemoteCamera(camera, video, generation),
+    );
+    watchRemote(video, camera, () => restartRemoteCamera(camera, video, generation), generation);
+  } catch (error) {
+    if (generation !== state.cameraGeneration) return;
+    target.setState('error', '连接失败');
+    log.error('Camera', `远程画面失败：${camera.name} ${String(error)}`);
+  }
+}
+
 // Clicking a grid tile opens that camera alone over the same transport.
 function bindGridTile(tile, camera, remote) {
   tile.classList.add('openable');
@@ -4756,7 +4926,7 @@ function bindGridTile(tile, camera, remote) {
     else startCameraSet([camera], false);
   };
   tile.onclick = (event) => {
-    if (event.target.closest('button')) return;
+    if (event.target.closest('button, .cam-tile-bar')) return;
     open();
   };
   tile.onkeydown = (event) => {
@@ -4819,47 +4989,39 @@ async function startCameraSetNow(cameras, grid) {
       // restarts by itself only when every tile has stalled (the process is
       // gone), or when the user clicks a stalled tile.
       const stalled = new Set();
-      const onTileStall = (camera, tile, video) => {
-        if (generation !== state.cameraGeneration) return;
+      const onTileStall = (camera, target, video) => {
+        if (generation !== state.cameraGeneration || state.pausedTiles.has(camera.did)) return;
         stalled.add(camera.did);
-        let status = tile.querySelector('.cam-tile-status');
-        if (!status) {
-          status = el('button', 'cam-tile-status', '没有画面，点击重试');
-          status.type = 'button';
-          status.onclick = () => retryLocalCameraNow(camera, generation);
-          tile.append(status);
-        }
-        status.hidden = false;
+        target.setState('error', '没有画面，点击重试');
+        target.status.onclick = (event) => {
+          event.stopPropagation();
+          retryLocalCameraNow(camera, generation);
+        };
         // A slow camera can still come up on the same transcoder: clear the
         // overlay and resume stall detection once frames arrive.
         video.addEventListener('playing', () => {
           if (generation !== state.cameraGeneration) return;
           stalled.delete(camera.did);
-          status.hidden = true;
+          if (!state.pausedTiles.has(camera.did)) target.setState('live');
           // 真出画了才算这一轮重建成功，退避计数回到起点。
           state.localRestartAttempts = 0;
-          watchRemote(video, camera, () => onTileStall(camera, tile, video), generation);
+          watchRemote(video, camera, () => onTileStall(camera, target, video), generation);
         }, { once: true });
         if (stalled.size >= streams.length) restartLocalCamera(camera, generation);
       };
       for (const stream of streams) {
         const camera = usable.find((item) => item.did === stream.id);
-        const tile = el('div', 'cam-tile');
-        if (camera) bindGridTile(tile, camera, false);
-        tile.append(el('span', 'cam-tile-title', camera ? cameraDisplayName(camera) : stream.id));
-        const video = document.createElement('video');
-        video.autoplay = true;
-        video.muted = true;
-        video.playsInline = true;
-        video.onerror = () => {
-          log.error('Camera', `本地宫格播放失败：${camera?.name || stream.id}`);
-          tile.append(el('span', 'error', '播放失败'));
-        };
-        tile.append(video);
-        $('#camGrid').append(tile);
         const tileCamera = camera || usable[0];
-        attachCameraStream(video, stream, tileCamera, generation, () => onTileStall(tileCamera, tile, video));
-        watchRemote(video, tileCamera, () => onTileStall(tileCamera, tile, video), generation);
+        const target = buildGridTile(tileCamera, {
+          remote: false,
+          onRetry: () => retryLocalCameraNow(tileCamera, generation),
+        });
+        const video = createTileVideo(tileCamera, target, false);
+        target.bindVideo(video);
+        $('#camGrid').append(target.tile);
+        state.cameraTiles.set(tileCamera.did, target);
+        attachCameraStream(video, stream, tileCamera, generation, () => onTileStall(tileCamera, target, video));
+        watchRemote(video, tileCamera, () => onTileStall(tileCamera, target, video), generation);
       }
       $('#camHint').textContent = `${streams.length} 路画面正在建立本地连接`;
       updateCameraGridPager();
@@ -4995,7 +5157,13 @@ function watchRemote(video, camera, onStall, generation) {
       lastFrames = -1;
       lastTime = -1;
     }
-    if (video.videoWidth) hadFrames = true;
+    if (video.videoWidth) {
+      hadFrames = true;
+      const tileTarget = state.cameraTiles.get(camera.did);
+      if (tileTarget && tileTarget.state === 'connecting' && !video.paused && !state.pausedTiles.has(camera.did)) {
+        tileTarget.setState('live');
+      }
+    }
     if (!hadFrames && Date.now() - visibleSince >= firstFrameTimeout) {
       triggerRestart('画面长时间没有首帧');
       return;
@@ -5035,6 +5203,10 @@ async function restartRemoteCamera(camera, video, generation) {
   if (existingTimer) clearTimeout(existingTimer);
   state.restartTimers.delete(camera.did);
   state.restartingCameras.add(camera.did);
+  const tileTarget = state.cameraTiles.get(camera.did);
+  if (tileTarget && !state.pausedTiles.has(camera.did)) {
+    tileTarget.setState('reconnecting', '重连中');
+  }
   log.warn('Camera', `远程画面重连：${camera.name}`);
   $('#camHint').textContent = `${camera.name} 画面停住，正在重连…`;
   try {
@@ -5059,6 +5231,9 @@ async function restartRemoteCamera(camera, video, generation) {
     watchRemote(video, camera, () => restartRemoteCamera(camera, video, generation), generation);
   } catch (error) {
     log.error('Camera', `远程画面重连失败：${camera.name} ${error}`);
+    if (tileTarget && !state.pausedTiles.has(camera.did)) {
+      tileTarget.setState('error', '连接失败');
+    }
     $('#camHint').textContent = `自动重连失败：${error}`;
     // Back off 5 s, 10 s, 20 s … up to 60 s so an unreachable camera in a
     // grid does not hit the relay every few seconds for as long as it is open.
@@ -5167,6 +5342,8 @@ async function runStopCamera(reason) {
   for (const timer of state.remoteWatches) clearInterval(timer);
   state.remoteWatches = [];
   state.cameraWatches.clear();
+  state.cameraTiles.clear();
+  state.pausedTiles.clear();
   state.cameraStreams = [];
   state.activeCamera = null;
   state.cameraSessionStartedAt = null;
@@ -5210,7 +5387,7 @@ async function runStopCamera(reason) {
 
 $('#overviewNav').onclick = showOverview;
 $('#devicesNav').onclick = showDevices;
-$('#cameraNav').onclick = showCameras;
+$('#cameraNav').onclick = () => showCameras({ autoStartGrid: true });
 $('#sceneNav').onclick = showScenes;
 $('#automationNav').onclick = showAutomations;
 $('#accessNav').onclick = showAccess;
@@ -5430,6 +5607,12 @@ function updateCameraToolState() {
   const soundOn = Boolean(camera && state.remoteAudio.get(camera.did));
   pause.classList.toggle('active', state.cameraPaused);
   sound.classList.toggle('active', soundOn);
+  const livePill = $('#camLivePill');
+  if (livePill && camera) {
+    livePill.classList.toggle('replay', !camera.online);
+    livePill.classList.toggle('paused', state.cameraPaused);
+    livePill.innerHTML = `<i></i>${!camera.online ? 'OFFLINE' : state.cameraPaused ? uiText('已暂停') : uiText('实时')}`;
+  }
   // 固定镜头没有麦克风，工具条上的声音按钮一并禁用。
   sound.disabled = Boolean(camera && !isPrimaryLens(camera));
   pause.innerHTML = `${uiIcon(state.cameraPaused ? 'play' : 'pause')}${state.cameraPaused ? '继续' : '暂停'}`;

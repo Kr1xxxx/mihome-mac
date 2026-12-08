@@ -1086,5 +1086,8 @@ window.MihomeI18nData["fi"] = {
   "灯": "lamppu",
   "秒": "sekuntia",
   "米": "metriä",
-  "高": "korkea"
+  "高": "korkea",
+  "实时": "Suora",
+  "已暂停": "Keskeytetty",
+  "已断开": "Yhteys katkesi"
 };

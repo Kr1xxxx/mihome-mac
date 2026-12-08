@@ -1086,5 +1086,8 @@ window.MihomeI18nData["id"] = {
   "灯": "lampu",
   "秒": "detik",
   "米": "meter",
-  "高": "tinggi"
+  "高": "tinggi",
+  "实时": "Langsung",
+  "已暂停": "Dijeda",
+  "已断开": "Terputus"
 };

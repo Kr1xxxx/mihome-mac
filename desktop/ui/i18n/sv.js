@@ -1086,5 +1086,8 @@ window.MihomeI18nData["sv"] = {
   "灯": "lampa",
   "秒": "sekunder",
   "米": "meter",
-  "高": "hög"
+  "高": "hög",
+  "实时": "Live",
+  "已暂停": "Pausad",
+  "已断开": "Frånkopplad"
 };

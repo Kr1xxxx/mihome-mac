@@ -1086,5 +1086,8 @@ window.MihomeI18nData["ro"] = {
   "灯": "lampă",
   "秒": "secunde",
   "米": "metri",
-  "高": "înalt"
+  "高": "înalt",
+  "实时": "În direct",
+  "已暂停": "În pauză",
+  "已断开": "Deconectat"
 };

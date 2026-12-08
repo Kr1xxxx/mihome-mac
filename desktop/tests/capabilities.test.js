@@ -1716,3 +1716,18 @@ test('main window capability and chrome allow mouse dragging without dead zones'
   assert.match(html, /<nav[^>]*id="mainNav"[^>]*data-tauri-drag-region/);
   assert.match(html, /<div[^>]*id="loginLayer"[^>]*data-tauri-drag-region/);
 });
+
+test('monitor 4-grid is the default landing view and each tile ships a compact status and pause bar', () => {
+  const root = path.resolve(__dirname, '..');
+  const app = fs.readFileSync(path.join(root, 'ui/app.js'), 'utf8');
+  const css = fs.readFileSync(path.join(root, 'ui/styles.css'), 'utf8');
+  assert.match(app, /const MAX_REMOTE_STREAMS = 4;/);
+  assert.match(app, /if \(state\.cameras\.some\(\(camera\) => camera\.online\)\) \{\s*await showCameras\(\{ autoStartGrid: true \}\);/);
+  assert.match(app, /const TILE_STATE_META = Object\.freeze\(\{[\s\S]*?connecting:[\s\S]*?live:[\s\S]*?paused:[\s\S]*?reconnecting:[\s\S]*?error:/);
+  assert.match(app, /if \(event\.target\.closest\('button, \.cam-tile-bar'\)\) return;/);
+  assert.match(css, /\.cam-tile-bar\s*\{[\s\S]*?min-height:\s*30px/);
+  assert.match(css, /\.cam-tile\[data-tile-state="paused"\] \.cam-tile-stage video/);
+  assert.match(css, /\.cam-tile-badge\[data-state="live"\]/);
+  assert.match(css, /\.cam-tile-badge\[data-state="paused"\]/);
+  assert.match(css, /\.cam-tile-badge\[data-state="error"\]/);
+});

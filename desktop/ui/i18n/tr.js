@@ -1086,5 +1086,8 @@ window.MihomeI18nData["tr"] = {
   "灯": "lamba",
   "秒": "saniye",
   "米": "metre",
-  "高": "yüksek"
+  "高": "yüksek",
+  "实时": "Canlı",
+  "已暂停": "Duraklatıldı",
+  "已断开": "Bağlantı kesildi"
 };

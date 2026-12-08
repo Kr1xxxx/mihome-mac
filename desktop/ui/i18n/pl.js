@@ -1086,5 +1086,8 @@ window.MihomeI18nData["pl"] = {
   "灯": "lampa",
   "秒": "sekundy",
   "米": "metrów",
-  "高": "wysoki"
+  "高": "wysoki",
+  "实时": "Na żywo",
+  "已暂停": "Wstrzymano",
+  "已断开": "Rozłączono"
 };

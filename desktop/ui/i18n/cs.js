@@ -1086,5 +1086,8 @@ window.MihomeI18nData["cs"] = {
   "灯": "lampa",
   "秒": "sekund",
   "米": "metrů",
-  "高": "vysoká"
+  "高": "vysoká",
+  "实时": "Živě",
+  "已暂停": "Pozastaveno",
+  "已断开": "Odpojeno"
 };

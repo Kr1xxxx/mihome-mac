@@ -1086,5 +1086,8 @@ window.MihomeI18nData["nl"] = {
   "灯": "lampje",
   "秒": "seconden",
   "米": "meter",
-  "高": "hoog"
+  "高": "hoog",
+  "实时": "Live",
+  "已暂停": "Gepauzeerd",
+  "已断开": "Verbroken"
 };
