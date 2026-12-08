@@ -1724,7 +1724,8 @@ test('monitor 4-grid is the default landing view and each tile ships a compact s
   assert.match(app, /const MAX_REMOTE_STREAMS = 4;/);
   assert.match(app, /if \(state\.cameras\.some\(\(camera\) => camera\.online\)\) \{\s*await showCameras\(\{ autoStartGrid: true \}\);/);
   assert.match(app, /const TILE_STATE_META = Object\.freeze\(\{[\s\S]*?connecting:[\s\S]*?live:[\s\S]*?paused:[\s\S]*?reconnecting:[\s\S]*?error:/);
-  assert.match(app, /if \(event\.target\.closest\('button, \.cam-tile-bar'\)\) return;/);
+  assert.match(app, /openBtn\.dataset\.tileAction = 'open';[\s\S]*?actions\.append\(openBtn, actionBtn\);/);
+  assert.doesNotMatch(app, /function bindGridTile\(/);
   assert.match(css, /\.cam-tile-bar\s*\{[\s\S]*?min-height:\s*30px/);
   assert.match(css, /\.cam-tile\[data-tile-state="paused"\] \.cam-tile-stage video/);
   assert.match(css, /\.cam-tile-badge\[data-state="live"\]/);

@@ -2336,6 +2336,11 @@ html, body { overflow: hidden; }
   color: rgba(241,238,228,.55);
   white-space: nowrap;
 }
+.cam-tile-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
 .cam-tile-btn {
   display: inline-flex;
   align-items: center;
@@ -2360,12 +2365,12 @@ html, body { overflow: hidden; }
   opacity: .4;
   cursor: not-allowed;
 }
-.cam-tile[data-tile-state="paused"] .cam-tile-btn {
+.cam-tile[data-tile-state="paused"] .cam-tile-btn[data-tile-action="toggle-pause"] {
   background: var(--accent);
   border-color: var(--accent);
   color: #fff;
 }
-.cam-tile[data-tile-state="paused"] .cam-tile-btn:hover:not(:disabled) {
+.cam-tile[data-tile-state="paused"] .cam-tile-btn[data-tile-action="toggle-pause"]:hover:not(:disabled) {
   filter: brightness(1.08);
 }
 .cam-tile.openable { cursor: pointer; }

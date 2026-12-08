@@ -368,7 +368,7 @@ try {
     const tile = document.querySelectorAll('#camGrid .cam-tile')[1];
     const title = tile.querySelector('.cam-tile-title').textContent;
     window.__MOCK_CALLS__.length = 0;
-    tile.click();
+    tile.querySelector('[data-tile-action="open"]').click();
     await new Promise((resolve) => setTimeout(resolve, 400));
     const call = window.__MOCK_CALLS__.find((item) => item.command === 'camera_remote_start');
     const camera = state.cameras.find((item) => item.did === call?.args.did);

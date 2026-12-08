@@ -4760,7 +4760,7 @@ const TILE_STATE_META = Object.freeze({
 function buildGridTile(camera, { remote, onRetry }) {
   const tile = el('div', 'cam-tile');
   tile.dataset.did = camera.did;
-  bindGridTile(tile, camera, remote);
+  tile.title = cameraDisplayName(camera);
   const stage = el('div', 'cam-tile-stage');
   stage.append(el('span', 'cam-tile-title', cameraDisplayName(camera)));
   const status = el('span', 'cam-tile-status', '正在连接…');
@@ -4775,10 +4775,19 @@ function buildGridTile(camera, { remote, onRetry }) {
   const stateLabel = el('span', 'cam-tile-state-label', '连接中');
   badge.append(led, stateLabel);
   const transport = el('span', 'cam-tile-transport', remote ? '远程' : '本地');
+  const actions = el('div', 'cam-tile-actions');
+  const openBtn = el('button', 'cam-tile-btn cam-tile-open', uiText('打开'));
+  openBtn.type = 'button';
+  openBtn.dataset.tileAction = 'open';
+  openBtn.onclick = (event) => {
+    event.stopPropagation();
+    openGridCamera(camera, remote);
+  };
   const actionBtn = el('button', 'cam-tile-btn');
   actionBtn.type = 'button';
   actionBtn.dataset.tileAction = 'toggle-pause';
-  bar.append(badge, transport, actionBtn);
+  actions.append(openBtn, actionBtn);
+  bar.append(badge, transport, actions);
   tile.append(stage, bar);
 
   const controller = {
@@ -4914,26 +4923,12 @@ async function retryRemoteTile(camera, target, generation) {
   }
 }
 
-// Clicking a grid tile opens that camera alone over the same transport.
-function bindGridTile(tile, camera, remote) {
-  tile.classList.add('openable');
-  tile.title = cameraDisplayName(camera);
-  tile.tabIndex = 0;
-  const open = () => {
-    state.selectedCameraDid = camera.did;
-    markSelectedCamera();
-    if (remote) startRemoteCameraSet([camera], false);
-    else startCameraSet([camera], false);
-  };
-  tile.onclick = (event) => {
-    if (event.target.closest('button, .cam-tile-bar')) return;
-    open();
-  };
-  tile.onkeydown = (event) => {
-    if (event.target !== tile || (event.key !== 'Enter' && event.key !== ' ')) return;
-    event.preventDefault();
-    open();
-  };
+// Opens a single camera from its dedicated grid footer "打开" button.
+function openGridCamera(camera, remote) {
+  state.selectedCameraDid = camera.did;
+  markSelectedCamera();
+  if (remote) startRemoteCameraSet([camera], false);
+  else startCameraSet([camera], false);
 }
 
 // 用户主动打开本地画面（选摄像头、切宫格、进页面）时清掉上一次的连续失败
