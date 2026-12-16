@@ -645,6 +645,92 @@ async fn clear_active_session(state: &Arc<AppState>) {
     state.account_epoch.fetch_add(1, Ordering::SeqCst);
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct MemoryUsageSnapshot {
+    total_bytes: u64,
+    main_bytes: u64,
+    go2rtc_bytes: u64,
+    go2rtc_count: usize,
+    ffmpeg_bytes: u64,
+    ffmpeg_count: usize,
+    other_bytes: u64,
+    other_count: usize,
+}
+
+#[tauri::command]
+fn app_memory_usage() -> MemoryUsageSnapshot {
+    let root_pid = std::process::id();
+    let mut snapshot = MemoryUsageSnapshot {
+        total_bytes: 0,
+        main_bytes: 0,
+        go2rtc_bytes: 0,
+        go2rtc_count: 0,
+        ffmpeg_bytes: 0,
+        ffmpeg_count: 0,
+        other_bytes: 0,
+        other_count: 0,
+    };
+    let Ok(output) = Command::new("ps")
+        .args(["-axo", "pid=,ppid=,rss=,comm="])
+        .output()
+    else {
+        return snapshot;
+    };
+    if !output.status.success() {
+        return snapshot;
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    let mut children_by_parent: HashMap<u32, Vec<u32>> = HashMap::new();
+    let mut proc_info: HashMap<u32, (u64, String)> = HashMap::new();
+    for line in text.lines() {
+        let mut parts = line.split_whitespace();
+        let (Some(pid_s), Some(ppid_s), Some(rss_s)) = (parts.next(), parts.next(), parts.next())
+        else {
+            continue;
+        };
+        let (Ok(pid), Ok(ppid), Ok(rss_kb)) = (
+            pid_s.parse::<u32>(),
+            ppid_s.parse::<u32>(),
+            rss_s.parse::<u64>(),
+        ) else {
+            continue;
+        };
+        let comm = parts.collect::<Vec<_>>().join(" ");
+        children_by_parent.entry(ppid).or_default().push(pid);
+        proc_info.insert(pid, (rss_kb.saturating_mul(1024), comm));
+    }
+    let mut queue = vec![root_pid];
+    let mut visited = std::collections::HashSet::new();
+    while let Some(pid) = queue.pop() {
+        if !visited.insert(pid) {
+            continue;
+        }
+        if let Some((bytes, comm)) = proc_info.get(&pid) {
+            snapshot.total_bytes = snapshot.total_bytes.saturating_add(*bytes);
+            if pid == root_pid {
+                snapshot.main_bytes = snapshot.main_bytes.saturating_add(*bytes);
+            } else {
+                let lower = comm.to_ascii_lowercase();
+                if lower.contains("go2rtc") {
+                    snapshot.go2rtc_bytes = snapshot.go2rtc_bytes.saturating_add(*bytes);
+                    snapshot.go2rtc_count += 1;
+                } else if lower.contains("ffmpeg") {
+                    snapshot.ffmpeg_bytes = snapshot.ffmpeg_bytes.saturating_add(*bytes);
+                    snapshot.ffmpeg_count += 1;
+                } else {
+                    snapshot.other_bytes = snapshot.other_bytes.saturating_add(*bytes);
+                    snapshot.other_count += 1;
+                }
+            }
+        }
+        if let Some(children) = children_by_parent.get(&pid) {
+            queue.extend(children.iter().copied());
+        }
+    }
+    snapshot
+}
+
 #[tauri::command]
 fn app_meta() -> AppMeta {
     AppMeta {
@@ -2468,6 +2554,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             app_meta,
+            app_memory_usage,
             auth_start,
             auth_poll,
             auth_logout,

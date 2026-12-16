@@ -134,7 +134,7 @@ impl RelaySession {
             if now >= deadline {
                 return None;
             }
-            let wait = (deadline - now).min(Duration::from_millis(300));
+            let wait = (deadline - now).min(Duration::from_millis(120));
             self.socket.set_read_timeout(Some(wait)).ok()?;
             match self.socket.recv_from(&mut buf) {
                 Ok((len, from)) => {
@@ -177,7 +177,7 @@ impl RelaySession {
             if !entry.contains(&token) {
                 entry.push(token);
             }
-            quiet_stop = (Instant::now() + Duration::from_millis(600)).min(hard_stop);
+            quiet_stop = (Instant::now() + Duration::from_millis(200)).min(hard_stop);
         }
         Ok(out)
     }

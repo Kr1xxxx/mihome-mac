@@ -4,7 +4,7 @@ const MAX_REMOTE_STREAMS = 4;
 // Every local grid tile runs its own go2rtc + ffmpeg transcode, so large
 // accounts page through cameras instead of opening every stream at once.
 const MAX_LOCAL_GRID_STREAMS = 9;
-const MAX_REMOTE_START_CONCURRENCY = 3;
+const MAX_REMOTE_START_CONCURRENCY = 4;
 const REMOTE_FIRST_FRAME_TIMEOUT = 15000;
 const CAMERA_STALL_INTERVALS = 3;
 const CAMERA_FREEZE_PAUSED_MS = 5000;
@@ -6136,6 +6136,102 @@ $('#camGridToggle').onclick = () => {
     startCameraGrid(state.remoteActive);
   }
 };
+
+function formatMemoryBytes(bytes) {
+  const n = Number(bytes) || 0;
+  if (n >= 1024 * 1024 * 1024) return `${(n / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+  return `${Math.max(1, Math.round(n / (1024 * 1024)))} MB`;
+}
+
+function renderMemoryUsage(snapshot) {
+  const valEl = $('#camMemoryVal');
+  const dotEl = $('#camMemoryDot');
+  const totalEl = $('#camMemoryTotal');
+  const rowsEl = $('#camMemoryRows');
+  const metaEl = $('#camMemoryMeta');
+  if (!valEl || !dotEl || !totalEl || !rowsEl) return;
+  const total = Number(snapshot?.totalBytes) || 0;
+  const text = total > 0 ? formatMemoryBytes(total) : '--';
+  valEl.textContent = text;
+  totalEl.textContent = text;
+  const mb = total / (1024 * 1024);
+  dotEl.classList.toggle('high', mb >= 1200);
+  dotEl.classList.toggle('warn', mb >= 600 && mb < 1200);
+  const items = [
+    { label: '主程序', count: 0, bytes: snapshot?.mainBytes || 0 },
+    { label: '取流中继', count: snapshot?.go2rtcCount || 0, bytes: snapshot?.go2rtcBytes || 0 },
+    { label: '视频转码', count: snapshot?.ffmpegCount || 0, bytes: snapshot?.ffmpegBytes || 0 },
+  ];
+  if ((snapshot?.otherCount || 0) > 0) {
+    items.push({ label: '其他进程', count: snapshot.otherCount, bytes: snapshot?.otherBytes || 0 });
+  }
+  rowsEl.innerHTML = '';
+  for (const item of items) {
+    const row = el('div', 'tb-mem-row');
+    const left = el('span', 'tb-mem-label', item.label);
+    if (item.count > 0) left.append(` ×${item.count}`);
+    row.append(
+      left,
+      el('span', 'tb-mem-num', item.bytes > 0 ? formatMemoryBytes(item.bytes) : '0 MB'),
+    );
+    rowsEl.append(row);
+  }
+  if (metaEl) {
+    const now = new Date();
+    const pad = (v) => String(v).padStart(2, '0');
+    metaEl.textContent = `${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
+  }
+}
+
+async function refreshMemoryUsage() {
+  if (!invoke) return;
+  try {
+    const snapshot = await invoke('app_memory_usage');
+    renderMemoryUsage(snapshot);
+  } catch {
+    // 忽略瞬时采样失败，下次轮询自动恢复
+  }
+}
+
+function setMemoryPopoverOpen(open) {
+  const popover = $('#camMemoryPopover');
+  const toggle = $('#camMemoryToggle');
+  if (!popover || !toggle) return;
+  popover.hidden = !open;
+  toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+  if (open) refreshMemoryUsage();
+}
+
+const camMemoryToggle = $('#camMemoryToggle');
+if (camMemoryToggle) {
+  camMemoryToggle.onclick = (event) => {
+    event.stopPropagation();
+    const popover = $('#camMemoryPopover');
+    setMemoryPopoverOpen(Boolean(popover && popover.hidden));
+  };
+}
+const camMemoryRefresh = $('#camMemoryRefresh');
+if (camMemoryRefresh) {
+  camMemoryRefresh.onclick = (event) => {
+    event.stopPropagation();
+    refreshMemoryUsage();
+  };
+}
+document.addEventListener('click', (event) => {
+  const wrap = $('#camMemoryWrap');
+  const popover = $('#camMemoryPopover');
+  if (!wrap || !popover || popover.hidden) return;
+  if (!wrap.contains(event.target)) setMemoryPopoverOpen(false);
+});
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape') setMemoryPopoverOpen(false);
+});
+if (invoke) {
+  refreshMemoryUsage();
+  setInterval(() => {
+    if (document.visibilityState === 'visible') refreshMemoryUsage();
+  }, 5000);
+}
 
 $('#startAuth').onclick = startAuth;
 $('#reload').onclick = loadDevices;

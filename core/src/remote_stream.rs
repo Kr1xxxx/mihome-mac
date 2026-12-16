@@ -614,7 +614,7 @@ impl RemoteStream {
                     ));
                 }
             }
-            thread::sleep(Duration::from_millis(150));
+            thread::sleep(Duration::from_millis(30));
         }
         if !ready {
             app_log::error(
@@ -780,6 +780,8 @@ fn ffmpeg_args(input_format: &str, video_encoder: VideoEncoder, rtsp_target: &st
         "0".to_string(),
         "-probesize".to_string(),
         "32k".to_string(),
+        "-fpsprobesize".to_string(),
+        "0".to_string(),
         "-f".to_string(),
         input_format.to_string(),
         "-i".to_string(),
@@ -958,18 +960,27 @@ impl VideoEncoder {
     }
 }
 
+fn cached_ffmpeg_encoders(ffmpeg: &std::path::Path) -> Result<&'static str, &'static str> {
+    static CACHE: std::sync::OnceLock<Result<String, String>> = std::sync::OnceLock::new();
+    match CACHE.get_or_init(|| {
+        Command::new(ffmpeg)
+            .args(["-hide_banner", "-encoders"])
+            .output()
+            .map(|output| String::from_utf8_lossy(&output.stdout).into_owned())
+            .map_err(|error| error.to_string())
+    }) {
+        Ok(text) => Ok(text.as_str()),
+        Err(error) => Err(error.as_str()),
+    }
+}
+
 fn detect_video_encoder(ffmpeg: &std::path::Path) -> VideoEncoder {
-    let output = Command::new(ffmpeg)
-        .args(["-hide_banner", "-encoders"])
-        .output();
-    let encoders = output
-        .as_ref()
-        .map(|output| String::from_utf8_lossy(&output.stdout))
-        .unwrap_or_default();
+    let output = cached_ffmpeg_encoders(ffmpeg);
+    let encoders = output.unwrap_or_default();
     let requested = std::env::var("MIHOME_REMOTE_ENCODER")
         .unwrap_or_default()
         .to_ascii_lowercase();
-    let encoder = choose_remote_video_encoder(&encoders, &requested);
+    let encoder = choose_remote_video_encoder(encoders, &requested);
     match encoder {
         VideoEncoder::X264 => {
             if !encoders.contains("libx264") {
@@ -1014,13 +1025,8 @@ fn choose_remote_video_encoder(encoders: &str, requested: &str) -> VideoEncoder 
 }
 
 fn detect_audio_encoder(ffmpeg: &std::path::Path) -> AudioEncoder {
-    let output = Command::new(ffmpeg)
-        .args(["-hide_banner", "-encoders"])
-        .output();
-    match output {
-        Ok(output) if String::from_utf8_lossy(&output.stdout).contains("libopus") => {
-            AudioEncoder::Opus
-        }
+    match cached_ffmpeg_encoders(ffmpeg) {
+        Ok(encoders) if encoders.contains("libopus") => AudioEncoder::Opus,
         Ok(_) => {
             app_log::warn(
                 "ffmpeg",

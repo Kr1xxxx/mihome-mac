@@ -37,6 +37,23 @@
             <span id="camGridPageLabel">1 / 1</span>
             <button id="camGridNext" class="ghost-btn" type="button" title="下一组" aria-label="下一组" data-icon="right"></button>
           </div>
+          <div class="tb-mem-wrap" id="camMemoryWrap">
+            <button id="camMemoryToggle" class="tb-mem-chip" type="button" title="点击查看内存占用" aria-expanded="false" aria-controls="camMemoryPopover">
+              <span class="tb-mem-dot" id="camMemoryDot" aria-hidden="true"></span>
+              <span class="tb-mem-val" id="camMemoryVal">--</span>
+            </button>
+            <div class="tb-mem-popover" id="camMemoryPopover" role="dialog" aria-label="内存占用" hidden>
+              <div class="tb-mem-head">
+                <span class="tb-mem-title">内存占用</span>
+                <span class="tb-mem-total" id="camMemoryTotal">--</span>
+              </div>
+              <div class="tb-mem-rows" id="camMemoryRows"></div>
+              <div class="tb-mem-foot">
+                <span class="tb-mem-meta" id="camMemoryMeta">实时进程统计</span>
+                <button id="camMemoryRefresh" class="tb-mem-refresh" type="button">刷新</button>
+              </div>
+            </div>
+          </div>
           <button id="camGridToggle" class="tb-mini-btn">宫格</button>
           <button id="camRemoteGrid" class="tb-mini-btn" title="远程宫格">刷新</button>
         </div>
