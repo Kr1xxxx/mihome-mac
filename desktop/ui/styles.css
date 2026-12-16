@@ -180,6 +180,7 @@ kbd {
   color: var(--ink-2); font-size: 14px; transition: background .15s, color .15s;
 }
 .icon-btn:hover { background: var(--surface-2); color: var(--ink); }
+.icon-btn .ic { width: 15px; height: 15px; display: block; }
 .titlebar-actions .icon-btn .ic { width: 15px; height: 15px; }
 .search-trigger {
   height: 28px; display: flex; align-items: center; gap: 18px; padding: 0 8px 0 10px;
@@ -1901,6 +1902,10 @@ html, body { overflow: hidden; }
   background: rgba(255, 255, 255, .12);
   color: #ffffff;
 }
+.rail-tool-row .icon-btn .ic {
+  width: 14px;
+  height: 14px;
+}
 .app-window.native .sidebar .sidebar-footer .nav-item { color: #a49f94; }
 .app-window.native .sidebar .sidebar-footer .nav-item:hover {
   background: rgba(255, 255, 255, .06);
@@ -2574,7 +2579,18 @@ html, body { overflow: hidden; }
 .cam-control input[type="range"] { width: 74px; }
 .cam-range-wrap { display: flex; align-items: center; gap: 5px; }
 .cam-control-note { grid-column: 1 / -1; margin: 0; padding-top: 8px; border-top: 1px solid var(--line); color: var(--ink-3); font-size: 9.5px; }
-.camera-wall { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 15px; }
+.main:has(#cameraView:not([hidden])) {
+  padding: 6px 8px 18px;
+}
+#cameraView.camera-page {
+  max-width: none;
+  width: 100%;
+}
+#cameraView .camera-frame {
+  border-radius: 2px;
+  border: 1px solid rgba(255, 255, 255, .07);
+}
+.camera-wall { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px; margin-top: 0; }
 @media (min-width: 1100px) {
   /* Three 16:9 rows fit under the page header, so a 3×3 page is visible
      without scrolling: row height = (viewport - header - gaps) / 3. */
@@ -2589,8 +2605,8 @@ html, body { overflow: hidden; }
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  border: 1px solid rgba(255,255,255,.14);
-  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, .07);
+  border-radius: 2px;
   background: #08090b;
   transition: opacity .15s ease-out, box-shadow .15s ease-out, border-color .15s ease-out;
 }
@@ -2624,12 +2640,12 @@ html, body { overflow: hidden; }
 }
 .cam-tile-title {
   position: absolute;
-  left: 9px;
-  top: 8px;
+  left: 6px;
+  top: 6px;
   z-index: 2;
-  padding: 3px 7px;
-  border-radius: 5px;
-  background: rgba(0,0,0,.62);
+  padding: 2px 6px;
+  border-radius: 2px;
+  background: rgba(0, 0, 0, .62);
   color: #f1eee4;
   font-size: 10.5px;
   font-weight: 500;
@@ -2708,11 +2724,11 @@ html, body { overflow: hidden; }
 .cam-tile-bar {
   display: flex;
   align-items: center;
-  gap: 7px;
-  min-height: 30px;
-  padding: 4px 9px;
+  gap: 6px;
+  min-height: 26px;
+  padding: 2px 7px;
   background: #141513;
-  border-top: 1px solid rgba(255,255,255,.08);
+  border-top: 1px solid rgba(255, 255, 255, .07);
   color: #e5e2d9;
   cursor: default;
 }
