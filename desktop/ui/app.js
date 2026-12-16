@@ -6226,10 +6226,24 @@ document.addEventListener('click', (event) => {
 document.addEventListener('keydown', (event) => {
   if (event.key === 'Escape') setMemoryPopoverOpen(false);
 });
+function isMemoryChipVisible() {
+  const bar = $('#titlebarCameraActions');
+  return Boolean(bar && !bar.hidden);
+}
+
 if (invoke) {
-  refreshMemoryUsage();
+  if (isMemoryChipVisible()) refreshMemoryUsage();
+  const bar = $('#titlebarCameraActions');
+  if (bar && typeof MutationObserver === 'function') {
+    new MutationObserver(() => {
+      if (isMemoryChipVisible()) refreshMemoryUsage();
+      else setMemoryPopoverOpen(false);
+    }).observe(bar, { attributes: true, attributeFilter: ['hidden'] });
+  }
   setInterval(() => {
-    if (document.visibilityState === 'visible') refreshMemoryUsage();
+    if (document.visibilityState === 'visible' && isMemoryChipVisible()) {
+      refreshMemoryUsage();
+    }
   }, 5000);
 }
 

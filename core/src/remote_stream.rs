@@ -960,23 +960,34 @@ impl VideoEncoder {
     }
 }
 
-fn cached_ffmpeg_encoders(ffmpeg: &std::path::Path) -> Result<&'static str, &'static str> {
-    static CACHE: std::sync::OnceLock<Result<String, String>> = std::sync::OnceLock::new();
-    match CACHE.get_or_init(|| {
-        Command::new(ffmpeg)
-            .args(["-hide_banner", "-encoders"])
-            .output()
-            .map(|output| String::from_utf8_lossy(&output.stdout).into_owned())
-            .map_err(|error| error.to_string())
-    }) {
-        Ok(text) => Ok(text.as_str()),
-        Err(error) => Err(error.as_str()),
+fn cached_ffmpeg_encoders(ffmpeg: &std::path::Path) -> Result<String, String> {
+    static CACHE: Mutex<Option<(PathBuf, String)>> = Mutex::new(None);
+    if let Ok(guard) = CACHE.lock() {
+        if let Some((cached_path, cached_text)) = guard.as_ref() {
+            if cached_path == ffmpeg {
+                return Ok(cached_text.clone());
+            }
+        }
     }
+    let output = Command::new(ffmpeg)
+        .args(["-hide_banner", "-encoders"])
+        .output()
+        .map_err(|error| error.to_string())?;
+    if !output.status.success() {
+        return Err(format!("ffmpeg -encoders 退出异常：{}", output.status));
+    }
+    let text = String::from_utf8_lossy(&output.stdout).into_owned();
+    if !text.is_empty() {
+        if let Ok(mut guard) = CACHE.lock() {
+            *guard = Some((ffmpeg.to_path_buf(), text.clone()));
+        }
+    }
+    Ok(text)
 }
 
 fn detect_video_encoder(ffmpeg: &std::path::Path) -> VideoEncoder {
     let output = cached_ffmpeg_encoders(ffmpeg);
-    let encoders = output.unwrap_or_default();
+    let encoders = output.as_deref().unwrap_or_default();
     let requested = std::env::var("MIHOME_REMOTE_ENCODER")
         .unwrap_or_default()
         .to_ascii_lowercase();

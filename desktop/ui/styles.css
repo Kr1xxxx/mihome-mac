@@ -157,7 +157,7 @@ kbd {
   background: color-mix(in srgb, var(--surface) 82%, transparent);
   backdrop-filter: blur(24px) saturate(1.2);
   position: relative;
-  z-index: 5;
+  z-index: 30;
 }
 .traffic { display: flex; gap: 8px; align-items: center; padding-left: 2px; }
 .traffic .light { width: 12px; height: 12px; border-radius: 50%; border: .5px solid rgba(0,0,0,.08); }
@@ -1655,12 +1655,12 @@ html, body { overflow: hidden; }
 .tb-mem-popover {
   position: absolute;
   top: calc(100% + 6px);
-  right: 0;
+  inset-inline-end: 0;
   width: 216px;
   padding: 10px 12px;
   border-radius: 10px;
   border: 1px solid var(--line-strong);
-  background: var(--surface);
+  background: var(--surface-3);
   color: var(--ink);
   box-shadow: 0 8px 24px rgba(0, 0, 0, .12);
   z-index: 60;

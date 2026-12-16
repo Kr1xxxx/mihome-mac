@@ -645,7 +645,7 @@ async fn clear_active_session(state: &Arc<AppState>) {
     state.account_epoch.fetch_add(1, Ordering::SeqCst);
 }
 
-#[derive(Serialize)]
+#[derive(Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct MemoryUsageSnapshot {
     total_bytes: u64,
@@ -658,19 +658,9 @@ struct MemoryUsageSnapshot {
     other_count: usize,
 }
 
-#[tauri::command]
-fn app_memory_usage() -> MemoryUsageSnapshot {
+fn collect_memory_usage() -> MemoryUsageSnapshot {
     let root_pid = std::process::id();
-    let mut snapshot = MemoryUsageSnapshot {
-        total_bytes: 0,
-        main_bytes: 0,
-        go2rtc_bytes: 0,
-        go2rtc_count: 0,
-        ffmpeg_bytes: 0,
-        ffmpeg_count: 0,
-        other_bytes: 0,
-        other_count: 0,
-    };
+    let mut snapshot = MemoryUsageSnapshot::default();
     let Ok(output) = Command::new("ps")
         .args(["-axo", "pid=,ppid=,rss=,comm="])
         .output()
@@ -707,6 +697,12 @@ fn app_memory_usage() -> MemoryUsageSnapshot {
             continue;
         }
         if let Some((bytes, comm)) = proc_info.get(&pid) {
+            if pid != root_pid && (*bytes == 0 || comm.contains("<defunct>")) {
+                if let Some(children) = children_by_parent.get(&pid) {
+                    queue.extend(children.iter().copied());
+                }
+                continue;
+            }
             snapshot.total_bytes = snapshot.total_bytes.saturating_add(*bytes);
             if pid == root_pid {
                 snapshot.main_bytes = snapshot.main_bytes.saturating_add(*bytes);
@@ -715,6 +711,9 @@ fn app_memory_usage() -> MemoryUsageSnapshot {
                 if lower.contains("go2rtc") {
                     snapshot.go2rtc_bytes = snapshot.go2rtc_bytes.saturating_add(*bytes);
                     snapshot.go2rtc_count += 1;
+                } else if lower.ends_with("/sh") || lower == "sh" {
+                    // go2rtc supervisor shell wrapper: count memory under go2rtc only.
+                    snapshot.go2rtc_bytes = snapshot.go2rtc_bytes.saturating_add(*bytes);
                 } else if lower.contains("ffmpeg") {
                     snapshot.ffmpeg_bytes = snapshot.ffmpeg_bytes.saturating_add(*bytes);
                     snapshot.ffmpeg_count += 1;
@@ -729,6 +728,13 @@ fn app_memory_usage() -> MemoryUsageSnapshot {
         }
     }
     snapshot
+}
+
+#[tauri::command]
+async fn app_memory_usage() -> MemoryUsageSnapshot {
+    tauri::async_runtime::spawn_blocking(collect_memory_usage)
+        .await
+        .unwrap_or_default()
 }
 
 #[tauri::command]

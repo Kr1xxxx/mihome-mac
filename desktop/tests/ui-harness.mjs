@@ -513,6 +513,18 @@ export const mockSource = String.raw`
         return { status: 'success', user_id: userId, message: '' };
       }
       if (command === 'app_meta') return { name: 'MiHome Mac', version: '1.4.0' };
+      if (command === 'app_memory_usage') {
+        return {
+          totalBytes: 134217728,
+          mainBytes: 67108864,
+          go2rtcBytes: 33554432,
+          go2rtcCount: 2,
+          ffmpegBytes: 33554432,
+          ffmpegCount: 2,
+          otherBytes: 0,
+          otherCount: 0,
+        };
+      }
       if (command === 'ui_ready' || command === 'camera_stop' || command === 'log_export') return null;
       if (command === 'list_homes') {
         if (window.__MOCK_LIST_HOMES_ERROR__) throw new Error(window.__MOCK_LIST_HOMES_ERROR__);
