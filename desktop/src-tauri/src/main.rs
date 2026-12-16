@@ -918,15 +918,22 @@ async fn run_scene(
         .map_err(error_text)
 }
 
+fn show_main_window(app: &tauri::AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        #[cfg(target_os = "macos")]
+        let _ = app.show();
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+}
+
 #[tauri::command]
 fn quick_open_main(app: tauri::AppHandle) {
     if let Some(quick) = app.get_webview_window("quick") {
         set_quick_visible(&quick, false);
     }
-    if let Some(main) = app.get_webview_window("main") {
-        let _ = main.show();
-        let _ = main.set_focus();
-    }
+    show_main_window(&app);
 }
 
 /// 面板里按 Esc 收起。走 set_quick_visible 而不是直接 hide()，是为了把
@@ -2345,12 +2352,7 @@ fn main() {
                 .show_menu_on_left_click(false)
                 .tooltip("MiHome Mac")
                 .on_menu_event(|app, event| match event.id.as_ref() {
-                    "show" => {
-                        if let Some(window) = app.get_webview_window("main") {
-                            let _ = window.show();
-                            let _ = window.set_focus();
-                        }
-                    }
+                    "show" => show_main_window(app),
                     "quit" => app.exit(0),
                     _ => {}
                 })
@@ -2525,8 +2527,17 @@ fn main() {
             updater::updater_download,
             updater::updater_install
         ])
-        .run(tauri::generate_context!())
-        .expect("failed to run MiHome Mac");
+        .build(tauri::generate_context!())
+        .expect("failed to build MiHome Mac")
+        .run(|app_handle, event| {
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { .. } = event {
+                app_log::info("App", "收到 Reopen 事件，恢复主窗口");
+                show_main_window(app_handle);
+            }
+            #[cfg(not(target_os = "macos"))]
+            let _ = (app_handle, event);
+        });
 }
 
 #[cfg(test)]
