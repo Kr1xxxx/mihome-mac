@@ -1,18 +1,18 @@
 :root {
   color-scheme: light dark;
-  --surface: rgba(247, 244, 237, 0.94);
-  --surface-2: rgba(255, 255, 255, 0.78);
-  --ink: #1a1a17;
-  --ink-2: #5c5c54;
-  --ink-3: #8b8b81;
-  --line: rgba(20, 20, 15, 0.10);
-  --line-strong: rgba(20, 20, 15, 0.20);
-  --accent: #b4402e;
-  --accent-soft: rgba(180, 64, 46, 0.12);
-  --green: #3e9a62;
-  --green-soft: rgba(62, 154, 98, 0.14);
-  --danger: #c0392b;
-  --switch-off: rgba(20, 20, 15, 0.16);
+  --surface: #fbfbf8;
+  --surface-2: #ffffff;
+  --ink: #18181b;
+  --ink-2: #52525b;
+  --ink-3: #71717a;
+  --line: rgba(24, 24, 27, 0.09);
+  --line-strong: rgba(24, 24, 27, 0.18);
+  --accent: #18181b;
+  --accent-soft: rgba(24, 24, 27, 0.08);
+  --green: #16a34a;
+  --green-soft: rgba(22, 163, 74, 0.12);
+  --danger: #dc2626;
+  --switch-off: rgba(24, 24, 27, 0.16);
 }
 
 /* data-theme 是渲染后的明暗，钉住后原生控件的颜色要跟着走，不跟系统。 */
@@ -22,36 +22,36 @@
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --surface: rgba(23, 23, 20, 0.92);
-  --surface-2: rgba(255, 255, 255, 0.055);
-  --ink: #f1eee4;
-  --ink-2: #b9b5a9;
-  --ink-3: #8a877d;
-  --line: rgba(255, 255, 255, 0.10);
-  --line-strong: rgba(255, 255, 255, 0.20);
-  --accent: #e0735e;
-  --accent-soft: rgba(224, 115, 94, 0.16);
-  --green: #7bc79a;
-  --green-soft: rgba(123, 199, 154, 0.16);
-  --danger: #f08a7c;
-  --switch-off: rgba(255, 255, 255, 0.20);
+  --surface: #111113;
+  --surface-2: #18181b;
+  --ink: #f4f4f5;
+  --ink-2: #a1a1aa;
+  --ink-3: #71717a;
+  --line: rgba(255, 255, 255, 0.08);
+  --line-strong: rgba(255, 255, 255, 0.16);
+  --accent: #f4f4f5;
+  --accent-soft: rgba(255, 255, 255, 0.10);
+  --green: #22c55e;
+  --green-soft: rgba(34, 197, 94, 0.14);
+  --danger: #ef4444;
+  --switch-off: rgba(255, 255, 255, 0.18);
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --surface: rgba(23, 23, 20, 0.92);
-    --surface-2: rgba(255, 255, 255, 0.055);
-    --ink: #f1eee4;
-    --ink-2: #b9b5a9;
-    --ink-3: #8a877d;
-    --line: rgba(255, 255, 255, 0.10);
-    --line-strong: rgba(255, 255, 255, 0.20);
-    --accent: #e0735e;
-    --accent-soft: rgba(224, 115, 94, 0.16);
-    --green: #7bc79a;
-    --green-soft: rgba(123, 199, 154, 0.16);
-    --danger: #f08a7c;
-    --switch-off: rgba(255, 255, 255, 0.20);
+    --surface: #111113;
+    --surface-2: #18181b;
+    --ink: #f4f4f5;
+    --ink-2: #a1a1aa;
+    --ink-3: #71717a;
+    --line: rgba(255, 255, 255, 0.08);
+    --line-strong: rgba(255, 255, 255, 0.16);
+    --accent: #f4f4f5;
+    --accent-soft: rgba(255, 255, 255, 0.10);
+    --green: #22c55e;
+    --green-soft: rgba(34, 197, 94, 0.14);
+    --danger: #ef4444;
+    --switch-off: rgba(255, 255, 255, 0.18);
   }
 }
 
@@ -92,8 +92,7 @@ body {
   border: 1px solid var(--line-strong);
   border-radius: 14px;
   background: var(--surface);
-  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.28);
-  backdrop-filter: blur(30px) saturate(1.35);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28);
 }
 
 /* ---------- 头部 ---------- */
@@ -106,13 +105,13 @@ body {
 }
 
 .brand {
-  font-size: 11px;
+  font-size: 12px;
   letter-spacing: 0.06em;
   color: var(--ink-2);
 }
 
 .clock {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--ink-3);
   font-variant-numeric: tabular-nums;
 }
@@ -178,7 +177,7 @@ body {
 }
 
 .env-temp strong {
-  font-family: "New York", "Songti SC", Georgia, serif;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", sans-serif;
   font-size: 28px;
   font-weight: 400;
   line-height: 1;
@@ -195,7 +194,7 @@ body {
   flex-direction: column;
   gap: 2px;
   min-width: 0;
-  font-size: 9.5px;
+  font-size: 12px;
   color: var(--ink-3);
   line-height: 1.35;
 }
@@ -227,7 +226,7 @@ body {
   justify-content: space-between;
   flex: 0 0 auto;
   padding: 0 2px 6px;
-  font-size: 9.5px;
+  font-size: 12px;
   color: var(--ink-3);
 }
 
@@ -255,7 +254,7 @@ body {
   background: var(--surface-2);
   color: var(--ink);
   font-family: inherit;
-  font-size: 10.5px;
+  font-size: 12px;
   outline: none;
   -webkit-appearance: none;
   appearance: none;
@@ -297,14 +296,14 @@ body {
   background: none;
   color: var(--ink-2);
   font-family: inherit;
-  font-size: 9.5px;
+  font-size: 12px;
   white-space: nowrap;
   cursor: pointer;
   transition: color 0.16s ease, border-color 0.16s ease, background 0.16s ease;
 }
 
 .room-chip small {
-  font-size: 8.5px;
+  font-size: 12px;
   color: var(--ink-3);
   font-variant-numeric: tabular-nums;
 }
@@ -368,7 +367,7 @@ body {
 .device-name {
   flex: 1;
   min-width: 0;
-  font-size: 10.5px;
+  font-size: 12px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -405,7 +404,7 @@ body {
   background: none;
   color: var(--ink-2);
   font-family: inherit;
-  font-size: 9px;
+  font-size: 12px;
   cursor: pointer;
 }
 
@@ -447,7 +446,7 @@ body {
   height: 15px;
   border: 1px solid var(--line-strong);
   border-radius: 50%;
-  font-size: 8.5px;
+  font-size: 12px;
   line-height: 13px;
   text-align: center;
   color: transparent;
@@ -556,7 +555,7 @@ body {
   grid-column: 1 / -1;
   padding: 18px 8px;
   text-align: center;
-  font-size: 10px;
+  font-size: 12px;
   color: var(--ink-3);
 }
 
@@ -578,7 +577,7 @@ body {
   border-radius: 8px;
   background: var(--surface-2);
   color: var(--ink-2);
-  font-size: 10px;
+  font-size: 12px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -653,7 +652,7 @@ body {
 }
 
 .detail-title {
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 500;
   white-space: nowrap;
   overflow: hidden;
@@ -661,7 +660,7 @@ body {
 }
 
 .detail-sub {
-  font-size: 9px;
+  font-size: 12px;
   color: var(--ink-3);
   white-space: nowrap;
   overflow: hidden;
@@ -674,7 +673,7 @@ body {
   border-radius: 8px;
   background: var(--green-soft);
   color: var(--green);
-  font-size: 8.5px;
+  font-size: 12px;
 }
 
 .online-pill.off {
@@ -702,7 +701,7 @@ body {
 }
 
 .metric-card span {
-  font-size: 9px;
+  font-size: 12px;
   color: var(--ink-3);
   white-space: nowrap;
   overflow: hidden;
@@ -710,7 +709,7 @@ body {
 }
 
 .metric-card strong {
-  font-family: "New York", "Songti SC", Georgia, serif;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", sans-serif;
   font-size: 16px;
   font-weight: 400;
   line-height: 1.15;
@@ -736,12 +735,12 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  font-size: 9.5px;
+  font-size: 12px;
   color: var(--ink-3);
 }
 
 .detail-card-head strong {
-  font-size: 10.5px;
+  font-size: 12px;
   font-weight: 500;
   color: var(--ink);
   white-space: nowrap;
@@ -757,12 +756,12 @@ body {
 }
 
 .detail-copy strong {
-  font-size: 10.5px;
+  font-size: 12px;
   font-weight: 500;
 }
 
 .detail-copy small {
-  font-size: 9px;
+  font-size: 12px;
   color: var(--ink-3);
 }
 
@@ -774,7 +773,7 @@ body {
 }
 
 .control-label {
-  font-size: 10.5px;
+  font-size: 12px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -791,11 +790,11 @@ body {
   align-items: baseline;
   justify-content: space-between;
   gap: 8px;
-  font-size: 10.5px;
+  font-size: 12px;
 }
 
 .range-head output {
-  font-size: 9.5px;
+  font-size: 12px;
   color: var(--ink-3);
   font-variant-numeric: tabular-nums;
 }
@@ -823,7 +822,7 @@ body {
   background: none;
   color: var(--ink-2);
   font-family: inherit;
-  font-size: 9.5px;
+  font-size: 12px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -850,7 +849,7 @@ body {
   background: none;
   color: var(--ink-2);
   font-family: inherit;
-  font-size: 9.5px;
+  font-size: 12px;
   cursor: pointer;
 }
 
@@ -872,7 +871,7 @@ body {
   background: none;
   color: var(--ink-2);
   font-family: inherit;
-  font-size: 10px;
+  font-size: 12px;
   cursor: pointer;
 }
 
@@ -884,7 +883,7 @@ body {
 .empty-note {
   padding: 14px 8px;
   text-align: center;
-  font-size: 10px;
+  font-size: 12px;
   line-height: 1.5;
   color: var(--ink-3);
 }
@@ -895,7 +894,7 @@ body {
   margin-top: 8px;
   padding: 6px 8px;
   border-radius: 7px;
-  font-size: 9.5px;
+  font-size: 12px;
   line-height: 1.4;
 }
 
@@ -938,7 +937,7 @@ body {
   border-radius: 8px;
   background: none;
   color: var(--ink-2);
-  font-size: 10.5px;
+  font-size: 12px;
   cursor: pointer;
 }
 
@@ -959,7 +958,7 @@ body {
   border-radius: 8px;
   background: var(--ink);
   color: var(--surface);
-  font-size: 10.5px;
+  font-size: 12px;
   cursor: pointer;
 }
 

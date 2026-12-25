@@ -6563,7 +6563,7 @@ function drawHudGraph() {
     if (index) ctx.lineTo(x, y);
     else ctx.moveTo(x, y);
   });
-  ctx.strokeStyle = '#7f9b8a';
+  ctx.strokeStyle = '#22c55e';
   ctx.lineWidth = 1.2;
   ctx.stroke();
 }
