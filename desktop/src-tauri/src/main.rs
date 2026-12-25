@@ -1825,11 +1825,6 @@ async fn camera_stop(
 }
 
 #[tauri::command]
-async fn camera_status(state: State<'_, Arc<AppState>>) -> Result<bool, String> {
-    Ok(state.camera.lock().await.is_some() || !state.remote_cameras.lock().await.is_empty())
-}
-
-#[tauri::command]
 async fn get_property(
     state: State<'_, Arc<AppState>>,
     did: String,
@@ -1913,16 +1908,6 @@ async fn assistant_command(
     request: AssistantRequest,
 ) -> Result<AssistantResponse, String> {
     Ok(assistant_engine::handle_request(&state, request).await)
-}
-
-#[tauri::command]
-async fn assistant_catalog(
-    state: State<'_, Arc<AppState>>,
-    home_id: Option<String>,
-) -> Result<Value, String> {
-    assistant_engine::catalog_snapshot(&state, home_id.as_deref())
-        .await
-        .map_err(error_text)
 }
 
 async fn integration_snapshot_value(state: &Arc<AppState>) -> Value {
@@ -2592,12 +2577,10 @@ fn main() {
             call_action,
             device_statistics,
             camera_stop,
-            camera_status,
             get_property,
             get_properties,
             set_property,
             assistant_command,
-            assistant_catalog,
             integration_snapshot,
             integration_save_platform,
             integration_reconnect_platform,

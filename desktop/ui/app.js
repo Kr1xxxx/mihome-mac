@@ -1350,114 +1350,6 @@ function cardPower(device, def) {
   return button;
 }
 
-function cardToggle(device, def) {
-  const row = el('label', 'card-toggle');
-  const input = document.createElement('input');
-  input.type = 'checkbox';
-  input.checked = Boolean(cardValue(device, def.siid, def.piid));
-  input.disabled = !device.online;
-  input.onclick = (event) => event.stopPropagation();
-  input.onchange = async () => {
-    const next = input.checked;
-    input.disabled = true;
-    try {
-      await setCardProp(device, def.siid, def.piid, next);
-    } catch (error) {
-      input.checked = !next;
-      toast(`设置失败：${error}`, true);
-    } finally {
-      input.disabled = false;
-    }
-  };
-  const copy = el('span', 'card-toggle-copy');
-  copy.append(el('span', '', uiText(def.label)));
-  copy.append(el('small', '', uiText(input.checked ? '已开启' : '已关闭')));
-  const track = el('span', 'card-switch-track');
-  track.append(el('span', 'card-switch-knob'));
-  row.append(copy, input, track);
-  row.onclick = (event) => event.stopPropagation();
-  return row;
-}
-
-function cardRange(device, def) {
-  const row = el('label', 'card-range');
-  const head = el('span', 'card-range-head');
-  head.append(el('span', '', uiText(def.label)));
-  const current = cardValue(device, def.siid, def.piid);
-  const step = Number(def.step) > 0 ? Number(def.step) : 1;
-  const digits = Number.isFinite(Number(def.digits))
-    ? Number(def.digits)
-    : step < 1 ? 1 : 0;
-  const displayValue = (value) => `${Number(value).toFixed(digits)}${def.suffix || ''}`;
-  const output = el('small', '', current === undefined ? '—' : displayValue(current));
-  head.append(output);
-  const range = document.createElement('input');
-  range.type = 'range';
-  range.min = String(def.min);
-  range.max = String(def.max);
-  range.step = String(step);
-  range.value = String(current ?? def.min);
-  range.disabled = !device.online;
-  range.oninput = () => {
-    output.textContent = displayValue(range.value);
-  };
-  range.onchange = async () => {
-    const next = Number(range.value);
-    range.disabled = true;
-    try {
-      await setCardProp(device, def.siid, def.piid, next);
-      output.textContent = displayValue(next);
-    } catch (error) {
-      toast(`设置失败：${error}`, true);
-    } finally {
-      range.disabled = false;
-    }
-  };
-  row.append(head, range);
-  row.onclick = (event) => event.stopPropagation();
-  return row;
-}
-
-function cardSegments(device, def) {
-  const row = el('div', 'card-segments');
-  row.append(el('span', 'card-segments-label', uiText(def.label)));
-  const group = el('div', 'card-segment-group');
-  const current = cardValue(device, def.siid, def.piid);
-  for (const [value, label] of def.options) {
-    const button = el('button', 'card-segment', uiText(label));
-    button.type = 'button';
-    button.classList.toggle('active', String(current) === String(value));
-    button.disabled = !device.online;
-    button.onclick = async (event) => {
-      event.stopPropagation();
-      try {
-        await setCardProp(device, def.siid, def.piid, value);
-      } catch (error) {
-        toast(`设置失败：${error}`, true);
-      }
-    };
-    group.append(button);
-  }
-  row.append(group);
-  row.onclick = (event) => event.stopPropagation();
-  return row;
-}
-
-function cardAction(device, action) {
-  const button = el('button', 'card-action', uiText(action.label));
-  button.type = 'button';
-  button.onclick = async (event) => {
-    event.stopPropagation();
-    if (action.kind === 'camera') {
-      await showCameras();
-      await startRemoteCamera(device);
-    } else {
-      await selectDevice(device);
-    }
-  };
-  return button;
-}
-
 function cardSummary(device, profile) {
   if (!device.online) return uiText('设备离线');
   const summary = summarizeCardMetrics(
@@ -2992,15 +2884,6 @@ function closeInspector() {
   box.setAttribute('aria-hidden', 'true');
   box.replaceChildren();
   for (const row of document.querySelectorAll('.device-row.active')) row.classList.remove('active');
-}
-
-async function setPower(device, value) {
-  try {
-    await setCardProp(device, 2, 1, value);
-    renderInspector(device);
-  } catch (error) {
-    renderInspector(device, String(error));
-  }
 }
 
 async function showDevices() {
