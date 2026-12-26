@@ -8,7 +8,7 @@ use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
 use tokio::sync::{Mutex, Semaphore};
 use url::Url;
@@ -54,17 +54,23 @@ pub struct PendingLogin {
 }
 
 #[derive(Clone)]
+struct SessionTokens {
+    c_user_id: String,
+    service_token: String,
+    ssecurity: String,
+    pass_token: String,
+}
+
+#[derive(Clone)]
 pub struct Session {
     pub user_id: String,
-    pub c_user_id: String,
-    pub service_token: String,
-    pub ssecurity: String,
-    pub pass_token: String,
+    tokens: Arc<RwLock<SessionTokens>>,
     pub device_id: String,
     pub pass_o: String,
     pub ua: String,
     client: Client,
     gate: Arc<RequestGate>,
+    refresh_lock: Arc<Mutex<()>>,
 }
 
 impl fmt::Debug for Session {
@@ -414,18 +420,17 @@ pub async fn poll_login(pending: &PendingLogin) -> Result<Option<Session>> {
         })
         .unwrap_or_default();
 
-    Ok(Some(Session {
+    Ok(Some(Session::new_internal(
         user_id,
         c_user_id,
         service_token,
         ssecurity,
         pass_token,
-        device_id: pending.device_id.clone(),
-        pass_o: pending.pass_o.clone(),
-        ua: pending.ua.clone(),
-        client: pending.client.clone(),
-        gate: Arc::new(RequestGate::default()),
-    }))
+        pending.device_id.clone(),
+        pending.pass_o.clone(),
+        pending.ua.clone(),
+        pending.client.clone(),
+    )))
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -783,6 +788,22 @@ impl AccountBook {
         })
     }
 
+    pub fn update_existing_session(&mut self, session: &Session) -> Result<bool> {
+        let previous = self.clone();
+        let Some(account) = self
+            .accounts
+            .iter_mut()
+            .find(|account| account.session.user_id == session.user_id)
+        else {
+            return Ok(false);
+        };
+        account.session = session.clone();
+        self.save().inspect_err(|_| {
+            *self = previous;
+        })?;
+        Ok(true)
+    }
+
     pub fn clear(&mut self) -> Result<()> {
         let previous = self.clone();
         self.accounts.clear();
@@ -859,7 +880,69 @@ fn write_private_file(path: &std::path::Path, bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 
+enum RequestFailure {
+    Unauthorized,
+    Other(anyhow::Error),
+}
+
+fn masked_tail(id: &str) -> String {
+    let tail: String = id.chars().rev().take(4).collect();
+    tail.chars().rev().collect()
+}
+
 impl Session {
+    #[allow(clippy::too_many_arguments)]
+    fn new_internal(
+        user_id: String,
+        c_user_id: String,
+        service_token: String,
+        ssecurity: String,
+        pass_token: String,
+        device_id: String,
+        pass_o: String,
+        ua: String,
+        client: Client,
+    ) -> Self {
+        Self {
+            user_id,
+            tokens: Arc::new(RwLock::new(SessionTokens {
+                c_user_id,
+                service_token,
+                ssecurity,
+                pass_token,
+            })),
+            device_id,
+            pass_o,
+            ua,
+            client,
+            gate: Arc::new(RequestGate::default()),
+            refresh_lock: Arc::new(Mutex::new(())),
+        }
+    }
+
+    fn token_snapshot(&self) -> SessionTokens {
+        self.tokens
+            .read()
+            .unwrap_or_else(|poison| poison.into_inner())
+            .clone()
+    }
+
+    pub fn c_user_id(&self) -> String {
+        self.token_snapshot().c_user_id
+    }
+
+    pub fn service_token(&self) -> String {
+        self.token_snapshot().service_token
+    }
+
+    pub fn ssecurity(&self) -> String {
+        self.token_snapshot().ssecurity
+    }
+
+    pub fn pass_token(&self) -> String {
+        self.token_snapshot().pass_token
+    }
+
     pub fn user_info(&self) -> UserInfo {
         UserInfo {
             user_id: self.user_id.clone(),
@@ -873,12 +956,13 @@ impl Session {
     }
 
     fn to_stored(&self) -> StoredSession {
+        let snap = self.token_snapshot();
         StoredSession {
             user_id: self.user_id.clone(),
-            c_user_id: self.c_user_id.clone(),
-            service_token: self.service_token.clone(),
-            ssecurity: self.ssecurity.clone(),
-            pass_token: self.pass_token.clone(),
+            c_user_id: snap.c_user_id,
+            service_token: snap.service_token,
+            ssecurity: snap.ssecurity,
+            pass_token: snap.pass_token,
             device_id: self.device_id.clone(),
             pass_o: self.pass_o.clone(),
             ua: self.ua.clone(),
@@ -891,77 +975,294 @@ impl Session {
 
     fn from_stored(stored: StoredSession) -> Result<Self> {
         let (client, _) = make_client()?;
-        Ok(Self {
-            user_id: stored.user_id,
-            c_user_id: stored.c_user_id,
-            service_token: stored.service_token,
-            ssecurity: stored.ssecurity,
-            pass_token: stored.pass_token,
-            device_id: stored.device_id,
-            pass_o: stored.pass_o,
-            ua: stored.ua,
+        Ok(Self::new_internal(
+            stored.user_id,
+            stored.c_user_id,
+            stored.service_token,
+            stored.ssecurity,
+            stored.pass_token,
+            stored.device_id,
+            stored.pass_o,
+            stored.ua,
             client,
-            gate: Arc::new(RequestGate::default()),
-        })
+        ))
     }
 
     pub fn clear_saved() -> Result<()> {
         AccountBook::load()?.clear()
     }
 
-    pub fn cookie(&self) -> String {
+    fn cookie_from(&self, snap: &SessionTokens) -> String {
         format!(
             "cUserId={};yetAnotherServiceToken={};serviceToken={};userId={};PassportDeviceId={};locale={LOCALE};countryCode=CN;channel=MI_APP_STORE;",
-            self.c_user_id, self.service_token, self.service_token, self.user_id, self.device_id
+            snap.c_user_id, snap.service_token, snap.service_token, self.user_id, self.device_id
         )
+    }
+
+    pub fn cookie(&self) -> String {
+        let snap = self.token_snapshot();
+        self.cookie_from(&snap)
+    }
+
+    fn persist_refreshed_session(&self) {
+        match AccountBook::load().and_then(|mut book| book.update_existing_session(self)) {
+            Ok(true) => {}
+            Ok(false) => {
+                crate::logging::warn("Auth", "续签后的账号已不在本地账号库中，跳过落盘");
+            }
+            Err(error) => {
+                crate::logging::warn("Auth", format!("回写续签后的登录凭据失败：{error:#}"));
+            }
+        }
+    }
+
+    /// 使用长期有效的 `pass_token` 静默换取新的 `serviceToken` 与 `ssecurity`。
+    /// - `Ok(true)`：已成功刷新（或已被并发协程刷新），可直接用新凭据重试。
+    /// - `Ok(false)`：`pass_token` 缺失或已被小米服务端拒绝，需要重新扫码登录。
+    /// - `Err(_)`：网络或临时通信异常，不应误判为登录过期踢出用户。
+    async fn refresh_tokens(&self, failed_service_token: &str) -> Result<bool> {
+        let _guard = self.refresh_lock.lock().await;
+        let current = self.token_snapshot();
+        if !current.service_token.is_empty() && current.service_token != failed_service_token {
+            return Ok(true);
+        }
+        if current.pass_token.is_empty() {
+            return Ok(false);
+        }
+
+        let (client, jar) = make_client()?;
+        let service_url =
+            format!("{ACCOUNT}/pass/serviceLogin?_json=true&sid=mijia&_locale={LOCALE}");
+        let refresh_cookie = format!(
+            "userId={}; passToken={}; deviceId={}; pass_o={}; uLocale={LOCALE};",
+            self.user_id, current.pass_token, self.device_id, self.pass_o
+        );
+        let response = client
+            .get(&service_url)
+            .header(reqwest::header::USER_AGENT, &self.ua)
+            .header(reqwest::header::COOKIE, refresh_cookie)
+            .send()
+            .await
+            .context("静默续签请求 serviceLogin 失败")?;
+        if response.status().is_server_error()
+            || response.status() == reqwest::StatusCode::TOO_MANY_REQUESTS
+        {
+            return Err(anyhow!(
+                "静默续签 serviceLogin 临时不可用（HTTP {}）",
+                response.status()
+            ));
+        }
+        if !response.status().is_success() {
+            crate::logging::warn(
+                "Auth",
+                format!(
+                    "passToken 静默续签被拒绝：HTTP {} user=****{}",
+                    response.status(),
+                    masked_tail(&self.user_id)
+                ),
+            );
+            return Ok(false);
+        }
+        let body = response
+            .text()
+            .await
+            .context("读取静默续签 serviceLogin 响应失败")?;
+        let data = parse_service(&body).context("解析静默续签响应失败")?;
+        let code = data.get("code").and_then(Value::as_i64).unwrap_or(-1);
+        if code != 0 {
+            crate::logging::warn(
+                "Auth",
+                format!(
+                    "passToken 已失效或需要重新验证：code={code} user=****{}",
+                    masked_tail(&self.user_id)
+                ),
+            );
+            return Ok(false);
+        }
+        let Some(new_ssecurity) = data
+            .get("ssecurity")
+            .and_then(Value::as_str)
+            .filter(|v| !v.is_empty())
+            .map(str::to_string)
+        else {
+            crate::logging::warn("Auth", "静默续签响应缺少 ssecurity");
+            return Ok(false);
+        };
+        let Some(callback) = data
+            .get("location")
+            .and_then(Value::as_str)
+            .filter(|v| !v.is_empty())
+        else {
+            crate::logging::warn("Auth", "静默续签响应缺少 location 回调");
+            return Ok(false);
+        };
+
+        let callback_resp = client
+            .get(callback)
+            .header(reqwest::header::USER_AGENT, &self.ua)
+            .send()
+            .await
+            .context("访问静默续签回调失败")?;
+        if callback_resp.status().is_server_error()
+            || callback_resp.status() == reqwest::StatusCode::TOO_MANY_REQUESTS
+        {
+            return Err(anyhow!(
+                "静默续签回调临时不可用（HTTP {}）",
+                callback_resp.status()
+            ));
+        }
+        if !callback_resp.status().is_success() {
+            crate::logging::warn(
+                "Auth",
+                format!("静默续签回调返回 HTTP {}", callback_resp.status()),
+            );
+            return Ok(false);
+        }
+
+        let mut new_service_token = None;
+        for base in [
+            "https://sts.api.mijia.tech/",
+            "https://api.mijia.tech/",
+            "https://api.io.mi.com/",
+            "https://sts.api.io.mi.com/",
+            "https://account.xiaomi.com/",
+        ] {
+            new_service_token = new_service_token
+                .or_else(|| cookie_value(&jar, base, "serviceToken"))
+                .or_else(|| cookie_value(&jar, base, "yetAnotherServiceToken"));
+        }
+        let Some(new_service_token) = new_service_token.filter(|v| !v.is_empty()) else {
+            crate::logging::warn("Auth", "静默续签回调未返回 serviceToken");
+            return Ok(false);
+        };
+
+        let new_c_user_id = data
+            .get("cUserId")
+            .map(|v| v.to_string().trim_matches('"').to_string())
+            .filter(|v| !v.is_empty())
+            .or_else(|| cookie_value(&jar, "https://sts.api.mijia.tech/", "cUserId"))
+            .or_else(|| cookie_value(&jar, "https://account.xiaomi.com/", "cUserId"))
+            .unwrap_or_else(|| current.c_user_id.clone());
+        let new_pass_token = data
+            .get("passToken")
+            .and_then(Value::as_str)
+            .filter(|v| !v.is_empty())
+            .map(str::to_string)
+            .or_else(|| cookie_value(&jar, "https://account.xiaomi.com/", "passToken"))
+            .unwrap_or_else(|| current.pass_token.clone());
+
+        {
+            let mut guard = self
+                .tokens
+                .write()
+                .unwrap_or_else(|poison| poison.into_inner());
+            guard.c_user_id = new_c_user_id;
+            guard.service_token = new_service_token;
+            guard.ssecurity = new_ssecurity;
+            guard.pass_token = new_pass_token;
+        }
+        self.persist_refreshed_session();
+        crate::logging::info(
+            "Auth",
+            format!(
+                "serviceToken 已通过 passToken 自动静默续签：user=****{}",
+                masked_tail(&self.user_id)
+            ),
+        );
+        Ok(true)
     }
 
     pub async fn request(&self, uri: &str, data: Value) -> Result<Value> {
         let body = serde_json::to_string(&data)?;
-        let nonce = sign::gen_nonce();
-        let signed = sign::signed_nonce(&self.ssecurity, &nonce)?;
-        let params =
-            sign::generate_enc_params(uri, "POST", &signed, &nonce, &body, &self.ssecurity)?;
         let retryable = can_retry_request(uri);
-        let mut attempt = 0u32;
-        let text = loop {
-            let _permit = self.gate.acquire().await?;
-            let response = self
-                .client
-                .post(format!("https://api.mijia.tech/app{uri}"))
-                .header(reqwest::header::USER_AGENT, &self.ua)
-                .header("accept-encoding", "identity")
-                .header("Content-Type", "application/x-www-form-urlencoded")
-                .header("miot-accept-encoding", "GZIP")
-                .header("miot-encrypt-algorithm", "ENCRYPT-RC4")
-                .header("x-xiaomi-protocal-flag-cli", "PROTOCAL-HTTP2")
-                .header(reqwest::header::COOKIE, self.cookie())
-                .form(&params)
-                .send()
-                .await;
-            match response {
-                Ok(response)
-                    if (response.status().is_server_error()
-                        || response.status() == reqwest::StatusCode::TOO_MANY_REQUESTS)
-                        && retryable
-                        && attempt < 2 =>
-                {
-                    attempt += 1;
-                    let delay = Duration::from_millis(300 * 2u64.pow(attempt));
-                    tokio::time::sleep(delay).await;
+        let mut refreshed = false;
+        let (signed, text) = loop {
+            let snap = self.token_snapshot();
+            let nonce = sign::gen_nonce();
+            let signed = sign::signed_nonce(&snap.ssecurity, &nonce)?;
+            let params =
+                sign::generate_enc_params(uri, "POST", &signed, &nonce, &body, &snap.ssecurity)?;
+            let cookie = self.cookie_from(&snap);
+            let mut attempt = 0u32;
+            let outcome: std::result::Result<String, RequestFailure> = loop {
+                let _permit = self.gate.acquire().await?;
+                let response = self
+                    .client
+                    .post(format!("https://api.mijia.tech/app{uri}"))
+                    .header(reqwest::header::USER_AGENT, &self.ua)
+                    .header("accept-encoding", "identity")
+                    .header("Content-Type", "application/x-www-form-urlencoded")
+                    .header("miot-accept-encoding", "GZIP")
+                    .header("miot-encrypt-algorithm", "ENCRYPT-RC4")
+                    .header("x-xiaomi-protocal-flag-cli", "PROTOCAL-HTTP2")
+                    .header(reqwest::header::COOKIE, &cookie)
+                    .form(&params)
+                    .send()
+                    .await;
+                match response {
+                    Ok(response)
+                        if (response.status().is_server_error()
+                            || response.status() == reqwest::StatusCode::TOO_MANY_REQUESTS)
+                            && retryable
+                            && attempt < 2 =>
+                    {
+                        attempt += 1;
+                        let delay = Duration::from_millis(300 * 2u64.pow(attempt));
+                        tokio::time::sleep(delay).await;
+                    }
+                    Ok(response) if response.status() == reqwest::StatusCode::UNAUTHORIZED => {
+                        break Err(RequestFailure::Unauthorized);
+                    }
+                    Ok(response) if !response.status().is_success() => {
+                        break Err(RequestFailure::Other(anyhow!(
+                            "小米云返回 HTTP {}",
+                            response.status()
+                        )));
+                    }
+                    Ok(response) => match response.text().await {
+                        Ok(text) => break Ok(text),
+                        Err(error) => {
+                            break Err(RequestFailure::Other(
+                                anyhow::Error::new(error).context("读取小米云响应失败"),
+                            ))
+                        }
+                    },
+                    Err(error)
+                        if retryable
+                            && attempt < 2
+                            && (error.is_timeout() || error.is_connect()) =>
+                    {
+                        attempt += 1;
+                        let delay = Duration::from_millis(300 * 2u64.pow(attempt));
+                        tokio::time::sleep(delay).await;
+                    }
+                    Err(error) => {
+                        break Err(RequestFailure::Other(
+                            anyhow::Error::new(error).context("请求小米云失败"),
+                        ))
+                    }
                 }
-                Ok(response) if !response.status().is_success() => {
-                    return Err(anyhow!("小米云返回 HTTP {}", response.status()));
+            };
+            match outcome {
+                Ok(text) => break (signed, text),
+                Err(RequestFailure::Unauthorized) if !refreshed => {
+                    refreshed = true;
+                    match self.refresh_tokens(&snap.service_token).await {
+                        Ok(true) => continue,
+                        Ok(false) => return Err(anyhow!("小米云返回 HTTP 401 Unauthorized")),
+                        Err(error) => {
+                            crate::logging::warn(
+                                "Auth",
+                                format!("自动静默续签暂时失败，保留当前登录态：{error:#}"),
+                            );
+                            return Err(anyhow!("自动续签暂时失败，请稍后重试：{error:#}"));
+                        }
+                    }
                 }
-                Ok(response) => break response.text().await?,
-                Err(error)
-                    if retryable && attempt < 2 && (error.is_timeout() || error.is_connect()) =>
-                {
-                    attempt += 1;
-                    let delay = Duration::from_millis(300 * 2u64.pow(attempt));
-                    tokio::time::sleep(delay).await;
+                Err(RequestFailure::Unauthorized) => {
+                    return Err(anyhow!("小米云返回 HTTP 401 Unauthorized"));
                 }
-                Err(error) => return Err(error).context("请求小米云失败"),
+                Err(RequestFailure::Other(error)) => return Err(error),
             }
         };
         let decoded = sign::decode_response(&signed, &text).map_err(|e| anyhow!(e))?;
@@ -989,29 +1290,27 @@ impl Session {
 mod tests {
     use super::{
         can_retry_request, cookie_value, make_client, poll_retry_delay, write_private_file,
-        AccountBook, RequestGate, Session,
+        AccountBook, Session,
     };
     use reqwest::cookie::Jar;
     use std::fs;
     use std::os::unix::fs::PermissionsExt;
-    use std::sync::Arc;
     use std::time::{SystemTime, UNIX_EPOCH};
     use url::Url;
 
     fn test_session(user_id: &str, token: &str) -> Session {
         let (client, _) = make_client().expect("test client");
-        Session {
-            user_id: user_id.to_string(),
-            c_user_id: format!("c-{user_id}"),
-            service_token: token.to_string(),
-            ssecurity: format!("security-{token}"),
-            pass_token: format!("pass-{token}"),
-            device_id: format!("device-{user_id}"),
-            pass_o: format!("pass-o-{user_id}"),
-            ua: "test-ua".to_string(),
+        Session::new_internal(
+            user_id.to_string(),
+            format!("c-{user_id}"),
+            token.to_string(),
+            format!("security-{token}"),
+            format!("pass-{token}"),
+            format!("device-{user_id}"),
+            format!("pass-o-{user_id}"),
+            "test-ua".to_string(),
             client,
-            gate: Arc::new(RequestGate::default()),
-        }
+        )
     }
 
     #[test]
@@ -1108,13 +1407,13 @@ mod tests {
         assert_eq!(book.active_user_id(), Some("user-b"));
         assert_eq!(book.summaries().len(), 2);
         assert_eq!(
-            book.session("user-a").expect("first session").service_token,
+            book.session("user-a").expect("first session").service_token(),
             "token-a"
         );
         assert_eq!(
             book.session("user-b")
                 .expect("second session")
-                .service_token,
+                .service_token(),
             "token-b"
         );
 
@@ -1128,7 +1427,7 @@ mod tests {
             reloaded
                 .session("user-b")
                 .expect("second session after reload")
-                .service_token,
+                .service_token(),
             "token-b"
         );
 
@@ -1174,13 +1473,69 @@ mod tests {
         let book = AccountBook::load_from(accounts.clone(), legacy.clone()).expect("migrate");
         assert_eq!(book.active_user_id(), Some("legacy-user"));
         assert_eq!(
-            book.active_session().expect("migrated session").pass_token,
+            book.active_session().expect("migrated session").pass_token(),
             "pass-legacy-token"
         );
         assert!(accounts.exists());
         assert!(!legacy.exists());
 
         fs::remove_dir_all(dir).expect("cleanup migration test");
+    }
+
+    #[test]
+    fn update_existing_session_preserves_metadata_and_skips_removed_accounts() {
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("clock after epoch")
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!(
+            "mihome-account-refresh-test-{}-{nonce}",
+            std::process::id()
+        ));
+        let path = dir.join("accounts.json");
+        let legacy = dir.join("session.json");
+        let mut book = AccountBook::load_from(path.clone(), legacy.clone()).expect("empty book");
+
+        book.upsert(
+            test_session("user-a", "old-token-a"),
+            Some("主账号".to_string()),
+        )
+        .expect("save a");
+        book.upsert(
+            test_session("user-b", "token-b"),
+            Some("副账号".to_string()),
+        )
+        .expect("save b");
+        assert_eq!(book.active_user_id(), Some("user-b"));
+
+        let refreshed_a = test_session("user-a", "new-token-a");
+        assert!(book
+            .update_existing_session(&refreshed_a)
+            .expect("update existing"));
+        assert_eq!(book.active_user_id(), Some("user-b"));
+
+        let reloaded = AccountBook::load_from(path.clone(), legacy.clone()).expect("reload");
+        assert_eq!(
+            reloaded.session("user-a").expect("a").service_token(),
+            "new-token-a"
+        );
+        assert_eq!(
+            reloaded
+                .summaries()
+                .into_iter()
+                .find(|s| s.user_id == "user-a")
+                .and_then(|s| s.display_name)
+                .as_deref(),
+            Some("主账号")
+        );
+
+        let ghost = test_session("user-deleted", "ghost-token");
+        assert!(!book
+            .update_existing_session(&ghost)
+            .expect("skip deleted account"));
+        assert!(book.session("user-deleted").is_none());
+
+        fs::remove_dir_all(dir).expect("cleanup refresh test");
     }
 
     /// 钥匙串往返。用独立的 service 名，不碰真实账号条目。

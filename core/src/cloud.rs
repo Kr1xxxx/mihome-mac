@@ -369,8 +369,8 @@ impl MiCloud {
         &self.session.user_id
     }
 
-    pub fn pass_token(&self) -> &str {
-        &self.session.pass_token
+    pub fn pass_token(&self) -> String {
+        self.session.pass_token()
     }
 
     pub async fn cameras(&self) -> Result<Vec<crate::CameraDevice>> {

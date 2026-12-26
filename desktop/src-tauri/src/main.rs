@@ -1392,7 +1392,7 @@ async fn camera_start(
         .ok_or_else(|| "未登录".to_string())?;
     let binary = camera::find_binary().map_err(error_text)?;
     let user_id = cloud.user_id().to_string();
-    let pass_token = cloud.pass_token().to_string();
+    let pass_token = cloud.pass_token();
     let selected_for_worker = selected.clone();
     let (runtime, streams) = tauri::async_runtime::spawn_blocking(move || {
         let runtime =
