@@ -768,6 +768,9 @@ if ('ResizeObserver' in window && $('#mainNav')) {
 function showView(page) {
   const started = performance.now();
   state.page = page;
+  if (page !== 'overview' && page !== 'devices' && $('#inspector')?.classList.contains('open')) {
+    closeInspector();
+  }
   if (page !== 'access' && state.access.pollTimer) {
     clearInterval(state.access.pollTimer);
     state.access.pollTimer = null;
@@ -2109,7 +2112,7 @@ function renderOverview(preserveScroll = false) {
     </div>
     <div class="hero-metrics">
       <div class="metric">
-        <div class="metric-label">${uiIcon('drop')} 在线设备</div>
+        <div class="metric-label">${uiIcon('grid')} 在线设备</div>
         <div class="metric-value">${online}<small>/ ${state.devices.length}</small></div>
         <div class="metric-foot good">${state.devices.length ? Math.round((online / state.devices.length) * 100) : 0}% 在线</div>
       </div>

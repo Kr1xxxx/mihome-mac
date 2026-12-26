@@ -1744,7 +1744,7 @@ test('cameras automatically switch to red alert on 5-second freeze or offline an
   assert.match(app, /window\.addEventListener\('offline'/);
   assert.match(app, /async function stopGridTile\(camera, target/);
   assert.match(app, /invoke\('camera_remote_stop', \{ did: camera\.did \}\)/);
-  assert.match(css, /\.cam-tile-alert\s*\{[\s\S]*?rgba\(185, 28, 28/);
+  assert.match(css, /\.cam-tile-alert\s*\{[\s\S]*?\.cam-tile-alert-text::before\s*\{[\s\S]*?#ef4444/);
 });
 
 test('grid tiles expose a 6-dot drag handle to swap positions without restarting streams', () => {
