@@ -51,6 +51,10 @@ pub struct Scene {
     pub raw: Value,
 }
 
+pub const SHARED_HOME_ID: &str = "__shared__";
+pub const SHARED_ROOM_ID: &str = "__shared__";
+pub const SHARED_ROOM_NAME: &str = "共享设备";
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Device {
     pub did: String,
@@ -62,6 +66,10 @@ pub struct Device {
     pub online: bool,
     pub spec_type: Option<String>,
     pub parent_id: Option<String>,
+    #[serde(default)]
+    pub shared: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner_name: Option<String>,
     #[serde(skip_serializing)]
     pub raw: Value,
 }
@@ -72,6 +80,7 @@ pub struct MiCloud {
     homes_cache: Arc<Mutex<Option<CachedHomes>>>,
     network_cache: Arc<Mutex<Option<(Instant, DeviceNetwork)>>>,
     home_devices_cache: Arc<Mutex<std::collections::HashMap<String, HomeDevicesSlot>>>,
+    account_devices_cache: HomeDevicesSlot,
 }
 
 struct CachedHomes {
@@ -95,6 +104,7 @@ impl MiCloud {
             homes_cache: Arc::new(Mutex::new(None)),
             network_cache: Arc::new(Mutex::new(None)),
             home_devices_cache: Arc::new(Mutex::new(std::collections::HashMap::new())),
+            account_devices_cache: Arc::new(Mutex::new(None)),
         }
     }
 
@@ -121,7 +131,25 @@ impl MiCloud {
         if !has_home_list {
             return Err(anyhow!("家庭列表格式异常"));
         }
-        let homes = parse_homes(&result);
+        let mut homes = parse_homes(&result);
+        if homes.is_empty() {
+            if let Ok(account_items) = self.account_devices().await {
+                if account_items
+                    .iter()
+                    .any(|item| is_shared_device(item, &self.session.user_id))
+                {
+                    homes.push(Home {
+                        id: SHARED_HOME_ID.to_string(),
+                        name: SHARED_ROOM_NAME.to_string(),
+                        uid: 0,
+                        shared: true,
+                        room_count: 0,
+                        rooms: Vec::new(),
+                        dids: Vec::new(),
+                    });
+                }
+            }
+        }
         *self.homes_cache.lock().await = Some(CachedHomes {
             fetched_at: Instant::now(),
             homes: homes.clone(),
@@ -138,12 +166,30 @@ impl MiCloud {
         if targets.is_empty() {
             return Err(anyhow!("没有找到家庭 {home_id:?}"));
         }
+        let mut all_home_dids = std::collections::HashSet::new();
+        for home in &homes {
+            for (did, _) in home_did_entries(home) {
+                all_home_dids.insert(did);
+            }
+        }
+        let primary_home_id = homes
+            .iter()
+            .find(|home| !home.shared)
+            .or_else(|| homes.first())
+            .map(|home| home.id.as_str());
+        let include_single_shared = home_id.is_none()
+            || home_id == Some(SHARED_HOME_ID)
+            || primary_home_id.is_some_and(|primary| home_id == Some(primary));
+
         let mut result = Vec::new();
         let mut seen_dids = std::collections::HashSet::new();
         let mut contexts = std::collections::HashMap::new();
         let mut request_succeeded = false;
         let mut request_failures = 0usize;
         for home in targets {
+            if home.id == SHARED_HOME_ID {
+                continue;
+            }
             let mut room_by_did = std::collections::HashMap::new();
             for room in &home.rooms {
                 for did in &room.dids {
@@ -153,7 +199,7 @@ impl MiCloud {
             for (did, fallback) in home_did_entries(home) {
                 contexts
                     .entry(did)
-                    .or_insert_with(|| (home.id.clone(), fallback));
+                    .or_insert_with(|| (home.id.clone(), home.shared, fallback));
             }
             match self.home_devices(home).await {
                 Ok(info) => {
@@ -164,7 +210,13 @@ impl MiCloud {
                             continue;
                         }
                         let fallback = room_by_did.get(&did).cloned();
-                        result.push(map_device(&item, &home.id, fallback));
+                        result.push(map_device(
+                            &item,
+                            &home.id,
+                            fallback,
+                            home.shared,
+                            &self.session.user_id,
+                        ));
                     }
                 }
                 Err(error) => {
@@ -207,10 +259,16 @@ impl MiCloud {
                         if did.is_empty() || !seen_dids.insert(did.clone()) {
                             continue;
                         }
-                        let Some((home_id, fallback)) = contexts.get(&did) else {
+                        let Some((home_id, home_shared, fallback)) = contexts.get(&did) else {
                             continue;
                         };
-                        result.push(map_device(&item, home_id, fallback.clone()));
+                        result.push(map_device(
+                            &item,
+                            home_id,
+                            fallback.clone(),
+                            *home_shared,
+                            &self.session.user_id,
+                        ));
                     }
                 }
                 Err(error) => {
@@ -225,6 +283,37 @@ impl MiCloud {
                 }
             }
         }
+
+        if include_single_shared {
+            let target_home_id = home_id.or(primary_home_id).unwrap_or(SHARED_HOME_ID);
+            match self.account_devices().await {
+                Ok(items) => {
+                    request_succeeded = true;
+                    let extras = collect_single_shared_devices(
+                        &items,
+                        target_home_id,
+                        &self.session.user_id,
+                        &all_home_dids,
+                        &mut seen_dids,
+                    );
+                    if !extras.is_empty() {
+                        crate::logging::info(
+                            "Cloud",
+                            format!("合并单设备共享 {} 台", extras.len()),
+                        );
+                        result.extend(extras);
+                    }
+                }
+                Err(error) => {
+                    request_failures += 1;
+                    crate::logging::warn(
+                        "Cloud",
+                        format!("读取单设备共享列表失败：{error:#}"),
+                    );
+                }
+            }
+        }
+
         let unresolved = contexts
             .keys()
             .filter(|did| !seen_dids.contains(*did))
@@ -239,6 +328,28 @@ impl MiCloud {
             return Err(anyhow!("读取设备失败，请查看诊断日志"));
         }
         Ok(result)
+    }
+
+    async fn account_devices(&self) -> Result<Vec<Value>> {
+        let mut cached = self.account_devices_cache.lock().await;
+        if let Some((fetched_at, devices)) = cached.as_ref() {
+            if fetched_at.elapsed() < HOME_DEVICES_CACHE_TTL {
+                return Ok(devices.clone());
+            }
+        }
+        let devices = self
+            .query_paged_devices(
+                "/v2/home/device_list_page",
+                json!({
+                    "limit": 200,
+                    "get_split_device": true,
+                    "support_smart_home": true,
+                    "get_third_device": true
+                }),
+            )
+            .await?;
+        *cached = Some((Instant::now(), devices.clone()));
+        Ok(devices)
     }
 
     async fn home_devices(&self, home: &Home) -> Result<Vec<Value>> {
@@ -317,6 +428,9 @@ impl MiCloud {
     }
 
     pub async fn scenes(&self, home_id: &str) -> Result<Vec<Scene>> {
+        if home_id == SHARED_HOME_ID {
+            return Ok(Vec::new());
+        }
         let homes = self.homes().await?;
         let home = homes
             .iter()
@@ -701,7 +815,77 @@ pub fn parse_statistics(result: &Value) -> Vec<StatPoint> {
     points
 }
 
-fn map_device(item: &Value, home_id: &str, fallback_room: Option<(String, String)>) -> Device {
+fn is_shared_device(item: &Value, current_user_id: &str) -> bool {
+    if let Some(owner) = item.get("owner").and_then(Value::as_object) {
+        let owner_uid = ["userid", "uid", "owner_uid"]
+            .iter()
+            .find_map(|key| owner.get(*key).map(value_text))
+            .filter(|value| !value.is_empty());
+        if let Some(uid) = owner_uid {
+            if uid != current_user_id {
+                return true;
+            }
+        } else if !owner.is_empty() {
+            return true;
+        }
+    }
+    if let Some(permit) = item
+        .get("permitLevel")
+        .or_else(|| item.get("permit_level"))
+        .and_then(value_i64)
+    {
+        if permit > 0 && permit != 16 {
+            return true;
+        }
+    }
+    false
+}
+
+fn device_owner_name(item: &Value) -> Option<String> {
+    let owner = item.get("owner").and_then(Value::as_object)?;
+    ["nickname", "name"]
+        .iter()
+        .find_map(|key| owner.get(*key).and_then(Value::as_str))
+        .map(str::trim)
+        .filter(|text| !text.is_empty())
+        .map(str::to_string)
+}
+
+fn collect_single_shared_devices(
+    items: &[Value],
+    target_home_id: &str,
+    current_user_id: &str,
+    all_home_dids: &std::collections::HashSet<String>,
+    seen_dids: &mut std::collections::HashSet<String>,
+) -> Vec<Device> {
+    let mut extras = Vec::new();
+    for item in items {
+        let did = value_text(&item["did"]);
+        if did.is_empty() || seen_dids.contains(&did) || all_home_dids.contains(&did) {
+            continue;
+        }
+        if !is_shared_device(item, current_user_id) {
+            continue;
+        }
+        seen_dids.insert(did);
+        extras.push(map_device(
+            item,
+            target_home_id,
+            Some((SHARED_ROOM_ID.to_string(), SHARED_ROOM_NAME.to_string())),
+            true,
+            current_user_id,
+        ));
+    }
+    extras
+}
+
+fn map_device(
+    item: &Value,
+    home_id: &str,
+    fallback_room: Option<(String, String)>,
+    home_shared: bool,
+    current_user_id: &str,
+) -> Device {
     let room_id = item
         .get("room_id")
         .or_else(|| item.get("roomid"))
@@ -737,6 +921,8 @@ fn map_device(item: &Value, home_id: &str, fallback_room: Option<(String, String
             .or_else(|| item.get("parentId"))
             .map(value_text)
             .filter(|s| !s.is_empty() && s != "0"),
+        shared: home_shared || is_shared_device(item, current_user_id),
+        owner_name: device_owner_name(item),
         raw: item.clone(),
     }
 }
@@ -1036,10 +1222,73 @@ mod tests {
             online: true,
             spec_type: None,
             parent_id: None,
+            shared: false,
+            owner_name: None,
             raw: json!({"token": "secret-device-token", "localip": "192.168.1.2"}),
         };
         let serialized = serde_json::to_value(device).unwrap();
         assert!(serialized.get("raw").is_none());
         assert_eq!(serialized["did"], "did-1");
+        assert_eq!(serialized["shared"], false);
+        assert!(serialized.get("owner_name").is_none());
+    }
+
+    #[test]
+    fn collects_single_shared_devices_without_leaking_other_homes() {
+        let items = vec![
+            json!({
+                "did": "owned-home-a",
+                "name": "主家庭灯",
+                "model": "yeelink.light.lamp1",
+                "isOnline": true,
+                "permitLevel": 16
+            }),
+            json!({
+                "did": "owned-home-b",
+                "name": "二家庭灯",
+                "model": "yeelink.light.lamp1",
+                "isOnline": true,
+                "permitLevel": 16
+            }),
+            json!({
+                "did": "share-home-dev",
+                "name": "共享家庭设备",
+                "model": "yeelink.light.lamp2",
+                "isOnline": true,
+                "permitLevel": 20,
+                "owner": {"userid": "9009", "nickname": "爸妈"}
+            }),
+            json!({
+                "did": "single-shared-lamp",
+                "name": "米家台灯1S 增强版",
+                "model": "yeelink.light.lamp27",
+                "isOnline": true,
+                "permitLevel": 4,
+                "spec_type": "urn:miot-spec-v2:device:light:0000A001:yeelink-lamp27:1",
+                "owner": {"userid": "2759712501", "nickname": "沈妧"}
+            }),
+        ];
+        let all_home_dids = std::collections::HashSet::from([
+            "owned-home-a".to_string(),
+            "owned-home-b".to_string(),
+            "share-home-dev".to_string(),
+        ]);
+        let mut seen_dids = std::collections::HashSet::from(["owned-home-a".to_string()]);
+        let extras = collect_single_shared_devices(
+            &items,
+            "home-a",
+            "1059787213",
+            &all_home_dids,
+            &mut seen_dids,
+        );
+        assert_eq!(extras.len(), 1);
+        let lamp = &extras[0];
+        assert_eq!(lamp.did, "single-shared-lamp");
+        assert_eq!(lamp.home_id, "home-a");
+        assert_eq!(lamp.room_id.as_deref(), Some(SHARED_ROOM_ID));
+        assert_eq!(lamp.room_name.as_deref(), Some(SHARED_ROOM_NAME));
+        assert!(lamp.shared);
+        assert_eq!(lamp.owner_name.as_deref(), Some("沈妧"));
+        assert!(seen_dids.contains("single-shared-lamp"));
     }
 }

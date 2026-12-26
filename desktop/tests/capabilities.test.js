@@ -1776,3 +1776,23 @@ test('remote grid prefers MSE, avoids watchdog/player reconnect fighting, and ba
   assert.match(auth, /Client::builder\(\)\s*\.no_proxy\(\)/);
   assert.match(spec, /Client::builder\(\)\s*\.no_proxy\(\)/);
 });
+
+test('shared single devices and camera quick-control panel are wired across Rust and UI', () => {
+  const root = path.resolve(__dirname, '..');
+  const cloud = fs.readFileSync(path.join(root, '../core/src/cloud.rs'), 'utf8');
+  const html = fs.readFileSync(path.join(root, 'ui/index.html'), 'utf8');
+  const app = fs.readFileSync(path.join(root, 'ui/app.js'), 'utf8');
+  const css = fs.readFileSync(path.join(root, 'ui/styles.css'), 'utf8');
+
+  assert.match(cloud, /fn collect_single_shared_devices\(/);
+  assert.match(cloud, /pub shared: bool,/);
+  assert.match(cloud, /pub owner_name: Option<String>,/);
+  assert.match(cloud, /SHARED_ROOM_NAME: &str = "共享设备"/);
+  assert.match(html, /<div id="camGrid" class="camera-wall" hidden><\/div>\s*<section class="camera-quick-panel" id="camQuickPanel"[^>]*><\/section>\s*<section class="camera-timeline"/);
+  assert.match(app, /function renderCameraQuickPanel\(/);
+  assert.match(app, /function renderCameraQuickCard\(/);
+  assert.match(app, /device\.shared \|\| device\.room_id === '__shared__'/);
+  assert.match(css, /\.camera-quick-panel\s*\{/);
+  assert.match(css, /\.cam-quick-grid\s*\{/);
+  assert.match(css, /\.cam-quick-card\s*\{/);
+});

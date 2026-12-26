@@ -1215,6 +1215,218 @@ input[type="range"]:active::-webkit-slider-thumb { transform: scale(1.15); }
 /* 宫格 */
 .camera-wall { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 
+/* 共享设备标签 */
+.tag.shared {
+  background: var(--surface-3);
+  color: var(--ink-2);
+  border: 1px solid var(--line-strong);
+}
+
+/* 监控下方快速控制面板 */
+.camera-quick-panel {
+  margin-top: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  user-select: none;
+}
+.camera-quick-panel[hidden] { display: none; }
+.cam-quick-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.cam-quick-head-left {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+}
+.cam-quick-head h3 {
+  margin: 0;
+  font-family: var(--sans);
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+}
+.cam-quick-count {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+.cam-quick-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.cam-quick-edit {
+  height: 26px;
+  padding: 0 9px;
+  font-size: 12px;
+}
+.cam-quick-scenes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+.cam-quick-scene {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-ctrl);
+  background: var(--surface-2);
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color .16s ease-out, background .16s ease-out;
+}
+.cam-quick-scene:hover:not(:disabled) {
+  border-color: var(--line-strong);
+  background: var(--surface-3);
+}
+.cam-quick-scene:disabled { opacity: .5; cursor: default; }
+.cam-quick-scene .ic { width: 12px; height: 12px; color: var(--ink-2); }
+.cam-quick-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 8px;
+  margin-top: 10px;
+}
+.cam-quick-card {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 9px 11px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-ctrl);
+  background: var(--surface-2);
+  cursor: pointer;
+  transition: border-color .16s ease-out, background .16s ease-out;
+}
+.cam-quick-card:hover {
+  border-color: var(--line-strong);
+  background: var(--surface-3);
+}
+.cam-quick-card.is-on {
+  border-color: color-mix(in srgb, var(--green) 36%, var(--line));
+}
+.cam-quick-card.active {
+  border-color: var(--ink);
+}
+.cam-quick-card.offline {
+  opacity: .56;
+}
+.cam-quick-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 6px;
+}
+.cam-quick-info {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.cam-quick-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.cam-quick-title {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cam-quick-name .tag.shared {
+  flex-shrink: 0;
+}
+.cam-quick-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 12px;
+  color: var(--ink-3);
+}
+.cam-quick-room {
+  flex: 0 0 auto;
+  max-width: 46%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cam-quick-state {
+  flex: 1 1 auto;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-2);
+}
+.cam-quick-card.is-on .cam-quick-state {
+  color: var(--green);
+}
+.cam-quick-control {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-shrink: 0;
+}
+.cam-quick-control .card-power {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface-3);
+  color: var(--ink-2);
+  display: inline-grid;
+  place-items: center;
+  cursor: pointer;
+  transition: border-color .16s ease-out, color .16s ease-out, background .16s ease-out;
+}
+.cam-quick-control .card-power:hover:not(:disabled) {
+  border-color: var(--line-strong);
+  color: var(--ink);
+}
+.cam-quick-control .card-power:disabled {
+  opacity: .42;
+  cursor: default;
+}
+.cam-quick-control .card-power > svg {
+  width: 14px;
+  height: 14px;
+}
+.cam-quick-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ink-3);
+  margin-right: 4px;
+}
+.cam-quick-dot.online {
+  background: var(--green);
+}
+
 /* 时间线（Frigate 紧凑仪器面板风格） */
 .camera-timeline {
   margin-top: 10px;

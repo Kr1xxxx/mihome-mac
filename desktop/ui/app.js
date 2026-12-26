@@ -119,6 +119,7 @@ const state = {
     platform: 'feishu', snapshot: null, pairing: null,
     pairTimer: null, token: '', loading: false, draftMode: null, pollTimer: null,
   },
+  quickPrefs: { devices: [], scenes: [] },
   quickPick: {
     kind: 'devices', selected: [], listing: [], saving: false, query: '',
   },
@@ -469,6 +470,11 @@ async function resetAccountScopedState(reason) {
   state.scenes = [];
   state.automations = [];
   state.cameras = [];
+  state.quickPrefs = { devices: [], scenes: [] };
+  if ($('#camQuickPanel')) {
+    $('#camQuickPanel').hidden = true;
+    $('#camQuickPanel').replaceChildren();
+  }
   state.selected = null;
   state.selectedCameraDid = null;
   state.roomFilter = 'all';
@@ -581,8 +587,9 @@ async function loadHomes() {
     } else {
       await showOverview();
     }
-    Promise.allSettled([loadScenes(), loadAutomations()]).then(() => {
+    Promise.allSettled([loadScenes(), loadAutomations(), loadQuickPrefs()]).then(() => {
       if (state.page === 'overview') renderOverview(true);
+      if (state.page === 'camera') renderCameraQuickPanel();
     });
     await syncAccountLabel();
   } catch (error) {
@@ -808,7 +815,15 @@ function roomGroups() {
     const devices = state.devices.filter((device) => device.room_id === room.id);
     if (devices.length) groups.push({ id: room.id, name: room.name, devices });
   }
-  const unassigned = state.devices.filter((device) => !device.room_id || !known.has(device.room_id));
+  const shared = state.devices.filter(
+    (device) => (!device.room_id || !known.has(device.room_id))
+      && (device.shared || device.room_id === '__shared__'),
+  );
+  if (shared.length) groups.push({ id: '__shared__', name: '共享设备', devices: shared });
+  const unassigned = state.devices.filter(
+    (device) => (!device.room_id || !known.has(device.room_id))
+      && !(device.shared || device.room_id === '__shared__'),
+  );
   if (unassigned.length) groups.push({ id: 'unassigned', name: '未分房间', devices: unassigned });
   return groups;
 }
@@ -828,6 +843,7 @@ function roomShortName(name) {
   if (/玄关/.test(text)) return glyph('玄关');
   if (/阳台/.test(text)) return glyph('阳台');
   if (/卫生间|浴室/.test(text)) return glyph('卫生间');
+  if (/共享/.test(text)) return glyph('共享');
   return text.slice(0, 1);
 }
 
@@ -888,6 +904,7 @@ async function loadDevices() {
     renderSidebarRooms();
     closeInspector();
     renderOverview();
+    renderCameraQuickPanel();
     updateChrome();
     loadDeviceSpecs(devices);
     refreshEnvironmentStatus();
@@ -983,6 +1000,7 @@ async function refreshDevicePresence() {
     renderSidebarRooms();
     if (state.page === 'overview') renderOverview(true);
     if (state.page === 'devices') renderDevices();
+    if (state.page === 'camera') renderCameraQuickPanel();
     const selected = state.selected
       ? devices.find((device) => device.did === state.selected.did)
       : null;
@@ -1131,6 +1149,7 @@ async function loadDeviceSpecs(devices) {
     if (state.page === 'overview') renderOverview(true);
     if (!$('#cameraView').hidden) {
       renderCameras();
+      renderCameraQuickPanel();
       if (state.activeCamera && state.cameraStreams.length) {
         renderCameraControls(state.activeCamera, state.remoteActive);
       }
@@ -1507,6 +1526,11 @@ function renderDeviceRow(device) {
   const copy = el('div', 'device-id');
   const name = el('div', 'device-name');
   name.append(document.createTextNode(device.name));
+  if (device.shared) {
+    const badge = el('span', 'tag shared', '共享');
+    if (device.owner_name) badge.title = uiText('来自 {0}', [device.owner_name]);
+    name.append(badge);
+  }
   if (kind === 'camera-ptz' || kind === 'camera-fixed') {
     const camera = state.cameras.find((item) => item.did === device.did);
     name.append(el('span', camera?.ip ? 'tag lan' : 'tag cloud', camera?.ip ? '本地' : '远程'));
@@ -1616,6 +1640,11 @@ function renderDeviceTableRow(device) {
   glyph.dataset.kind = kind;
   setCachedHTML(glyph, deviceGlyph(device));
   identity.append(glyph, el('span', '', device.name));
+  if (device.shared) {
+    const badge = el('span', 'tag shared', '共享');
+    if (device.owner_name) badge.title = uiText('来自 {0}', [device.owner_name]);
+    identity.append(badge);
+  }
 
   const connectionNode = el('span');
   connectionNode.append(el('span', `tag ${connection.className}`, connection.label));
@@ -1657,7 +1686,7 @@ function renderDeviceTableRow(device) {
 }
 
 function refreshDeviceCard(device) {
-  const rows = [...document.querySelectorAll('.device-card, .device-row, .table-row')]
+  const rows = [...document.querySelectorAll('.device-card, .device-row, .table-row, .cam-quick-card')]
     .filter((node) => node.dataset.did === device.did);
   for (const old of rows) {
     state.cardObserver?.unobserve(old);
@@ -1665,7 +1694,9 @@ function refreshDeviceCard(device) {
       ? renderDeviceCard(device)
       : old.classList.contains('table-row')
         ? renderDeviceTableRow(device)
-        : renderDeviceRow(device);
+        : old.classList.contains('cam-quick-card')
+          ? renderCameraQuickCard(device)
+          : renderDeviceRow(device);
     old.replaceWith(replacement);
     observeDeviceCard(replacement, device);
   }
@@ -2227,7 +2258,7 @@ function inspectorRequests(device, profile) {
 async function selectDevice(device) {
   const request = ++state.inspectorRequest;
   state.selected = device;
-  for (const row of document.querySelectorAll('.device-row')) {
+  for (const row of document.querySelectorAll('.device-row, .table-row, .cam-quick-card')) {
     row.classList.toggle('active', row.dataset.did === device.did);
   }
   renderInspector(device, null, true);
@@ -2886,7 +2917,7 @@ function closeInspector() {
   box.classList.remove('open');
   box.setAttribute('aria-hidden', 'true');
   box.replaceChildren();
-  for (const row of document.querySelectorAll('.device-row.active')) row.classList.remove('active');
+  for (const row of document.querySelectorAll('.device-row.active, .table-row.active, .cam-quick-card.active')) row.classList.remove('active');
 }
 
 async function showDevices() {
@@ -3021,7 +3052,9 @@ async function showAutomations() {
 async function showCameras(options = {}) {
   if (!state.loggedIn) return;
   showView('camera');
+  renderCameraQuickPanel();
   await loadCameras({ background: true });
+  renderCameraQuickPanel();
   if (
     options.autoStartGrid
     && state.page === 'camera'
@@ -3030,6 +3063,203 @@ async function showCameras(options = {}) {
     && state.cameras.some((camera) => camera.online)
   ) {
     startCameraGrid(true, 0);
+  }
+}
+
+async function loadQuickPrefs() {
+  if (!invoke || !state.loggedIn) {
+    state.quickPrefs = { devices: [], scenes: [] };
+    return;
+  }
+  const generation = state.accountGeneration;
+  try {
+    const prefs = await invoke('quick_prefs');
+    if (generation !== state.accountGeneration) return;
+    state.quickPrefs = {
+      devices: Array.isArray(prefs?.devices) ? prefs.devices : [],
+      scenes: Array.isArray(prefs?.scenes) ? prefs.scenes : [],
+    };
+  } catch (_) {
+    // 沿用自动排序，不阻断页面。
+  }
+}
+
+function isCameraQuickCandidateExcluded(device) {
+  const kind = deviceKind(device);
+  return kind === 'camera-ptz' || kind === 'camera-fixed' || Boolean(cameraForDevice(device));
+}
+
+function cameraQuickDevices() {
+  const pickedIds = Array.isArray(state.quickPrefs?.devices) ? state.quickPrefs.devices : [];
+  if (pickedIds.length) {
+    const order = new Map(pickedIds.map((did, index) => [did, index]));
+    const chosen = state.devices
+      .filter((device) => order.has(device.did))
+      .sort((a, b) => order.get(a.did) - order.get(b.did))
+      .slice(0, QUICK_DEVICE_LIMIT);
+    if (chosen.length) return chosen;
+  }
+  const nonCameras = state.devices.filter((device) => !isCameraQuickCandidateExcluded(device));
+  const pool = nonCameras.length ? nonCameras : state.devices;
+  const rank = (device) => {
+    const profile = cardProfile(device);
+    const hasPrimary = profile.controls.some((item) => item.primary);
+    const hasAction = Boolean(profile.action?.kind) || profile.controls.length > 0;
+    return (device.online ? 8 : 0) + (hasPrimary ? 4 : 0) + (hasAction ? 2 : 0);
+  };
+  return pool
+    .map((device, index) => ({ device, index, score: rank(device) }))
+    .sort((a, b) => b.score - a.score || a.index - b.index)
+    .slice(0, QUICK_DEVICE_LIMIT)
+    .map((item) => item.device);
+}
+
+function cameraQuickScenes() {
+  const pickedIds = Array.isArray(state.quickPrefs?.scenes) ? state.quickPrefs.scenes : [];
+  if (pickedIds.length) {
+    const order = new Map(pickedIds.map((id, index) => [id, index]));
+    const chosen = state.scenes
+      .filter((scene) => order.has(scene.id))
+      .sort((a, b) => order.get(a.id) - order.get(b.id))
+      .slice(0, 6);
+    if (chosen.length) return chosen;
+  }
+  return state.scenes.slice(0, 6);
+}
+
+function renderCameraQuickCard(device) {
+  const profile = cardProfile(device);
+  const kind = deviceKind(device);
+  const primary = profile.controls.find((item) => item.primary);
+  const isOn = Boolean(primary && device.online && cardValue(device, primary.siid, primary.piid));
+  const card = el(
+    'article',
+    `cam-quick-card${isOn ? ' is-on' : ''}${device.online ? '' : ' offline'}${state.selected?.did === device.did ? ' active' : ''}`,
+  );
+  card.tabIndex = 0;
+  card.setAttribute('role', 'button');
+  card.dataset.did = device.did;
+  card.setAttribute('aria-label', `${device.name}，${roomName(device)}`);
+
+  const glyph = el('span', 'device-icon cam-quick-icon');
+  glyph.dataset.tone = deviceTone(kind);
+  glyph.dataset.kind = kind;
+  setCachedHTML(glyph, deviceGlyph(device));
+  card.append(glyph);
+
+  const info = el('div', 'cam-quick-info');
+  const titleRow = el('div', 'cam-quick-name');
+  titleRow.append(el('span', 'cam-quick-title', device.name));
+  if (device.shared) {
+    const badge = el('span', 'tag shared', '共享');
+    if (device.owner_name) badge.title = uiText('来自 {0}', [device.owner_name]);
+    titleRow.append(badge);
+  }
+  const metaRow = el('div', 'cam-quick-meta');
+  metaRow.append(
+    el('span', 'cam-quick-room', roomName(device)),
+    el('span', 'cam-quick-state', cardSummary(device, profile)),
+  );
+  info.append(titleRow, metaRow);
+  card.append(info);
+
+  const control = el('div', 'cam-quick-control');
+  if (primary) {
+    control.append(inlineDeviceSwitch(device, primary));
+  } else if (profile.action?.kind === 'tv-power') {
+    control.append(cardTvPower(device));
+  } else if (profile.action?.kind === 'reboot') {
+    control.append(cardReboot(device));
+  } else {
+    control.append(el('span', `cam-quick-dot${device.online ? ' online' : ''}`));
+  }
+  card.append(control);
+
+  card.onclick = (event) => {
+    if (event.target.closest('button')) return;
+    selectDevice(device);
+  };
+  card.onkeydown = (event) => {
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      selectDevice(device);
+    }
+  };
+  return card;
+}
+
+function renderCameraQuickPanel() {
+  const box = $('#camQuickPanel');
+  if (!box) return;
+  for (const old of box.querySelectorAll('.cam-quick-card')) {
+    state.cardObserver?.unobserve(old);
+  }
+  const devices = cameraQuickDevices();
+  const scenes = cameraQuickScenes();
+  if (!devices.length && !scenes.length) {
+    box.hidden = true;
+    box.replaceChildren();
+    return;
+  }
+  box.hidden = false;
+  box.replaceChildren();
+
+  const onlineCount = devices.filter((device) => device.online).length;
+  const head = el('div', 'cam-quick-head');
+  const left = el('div', 'cam-quick-head-left');
+  left.append(
+    el('h3', '', '快速控制'),
+    el('span', 'cam-quick-count', devices.length ? uiText('在线 {0}/{1}', [onlineCount, devices.length]) : uiText('场景 {0}', [scenes.length])),
+  );
+  const actions = el('div', 'cam-quick-actions');
+  const editDevices = el('button', 'ghost-btn cam-quick-edit', '自定义');
+  editDevices.type = 'button';
+  editDevices.onclick = () => openQuickPick('devices');
+  actions.append(editDevices);
+  if (state.scenes.length) {
+    const editScenes = el('button', 'ghost-btn cam-quick-edit', '场景');
+    editScenes.type = 'button';
+    editScenes.onclick = () => openQuickPick('scenes');
+    actions.append(editScenes);
+  }
+  head.append(left, actions);
+  box.append(head);
+
+  if (scenes.length) {
+    const sceneRow = el('div', 'cam-quick-scenes');
+    for (const scene of scenes) {
+      const btn = el('button', 'cam-quick-scene');
+      btn.type = 'button';
+      btn.innerHTML = `${uiIcon('spark')}<span>${esc(scene.name)}</span>`;
+      btn.onclick = async () => {
+        btn.disabled = true;
+        try {
+          await invoke('run_scene', { sceneId: scene.id, homeId: state.homeId });
+          toast(`「${scene.name}」已执行`);
+        } catch (error) {
+          toast(String(error), true);
+        } finally {
+          btn.disabled = false;
+        }
+      };
+      sceneRow.append(btn);
+    }
+    box.append(sceneRow);
+  }
+
+  if (devices.length) {
+    const grid = el('div', 'cam-quick-grid');
+    const fragment = document.createDocumentFragment();
+    for (const device of devices) {
+      const card = renderCameraQuickCard(device);
+      fragment.append(card);
+      observeDeviceCard(card, device);
+      if (device.online && !state.hydratedCards.has(device.did)) {
+        queueCardHydration(device);
+      }
+    }
+    grid.append(fragment);
+    box.append(grid);
   }
 }
 
@@ -3067,7 +3297,9 @@ async function quickPickListing(kind) {
   return (Array.isArray(devices) ? devices : []).map((device) => ({
     id: device.did,
     name: device.name,
-    meta: device.online ? '在线' : '离线',
+    meta: device.shared
+      ? (device.online ? '共享 在线' : '共享 离线')
+      : (device.online ? '在线' : '离线'),
     search: searchable
       ? searchable([device.name, device.model || '', roomName(device)])
       : `${device.name} ${device.model || ''} ${roomName(device)}`.toLowerCase(),
@@ -3175,9 +3407,11 @@ async function saveQuickPick() {
     };
     payload[state.quickPick.kind] = state.quickPick.selected;
     await invoke('save_quick_prefs', payload);
+    state.quickPrefs = payload;
     closeQuickPick();
-    toast('菜单栏面板已更新');
+    toast('快捷控制已更新');
     refreshQuickPrefsLabels();
+    renderCameraQuickPanel();
   } catch (error) {
     toast(String(error), true);
   } finally {

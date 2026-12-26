@@ -1098,5 +1098,15 @@ window.MihomeI18nData["en"] = {
   "，最多": ", at most",
   "，正在连接": ", connecting",
   "，添加管理员发给你的智能机器人。": ", add the smart robot sent to you by the administrator.",
+  "共享": "Shared",
+  "共享 在线": "Shared Online",
+  "共享 离线": "Shared Offline",
+  "共享设备": "Shared devices",
+  "来自 {0}": "From {0}",
+  "快速控制": "Quick controls",
+  "快速控制面板": "Quick control panel",
+  "快捷控制已更新": "Quick controls updated",
+  "自定义": "Customize",
+  "场景 {0}": "{0} scenes",
   "，点击“本地”或“远程”打开。": ", click \"Local\" or \"Remote\" to open."
 };

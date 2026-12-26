@@ -4709,6 +4709,8 @@ mod tests {
                 online: true,
                 spec_type: Some("light-spec".to_string()),
                 parent_id: None,
+                shared: false,
+                owner_name: None,
                 raw: json!({}),
             },
             Device {
@@ -4721,6 +4723,8 @@ mod tests {
                 online: true,
                 spec_type: Some("ac-spec".to_string()),
                 parent_id: None,
+                shared: false,
+                owner_name: None,
                 raw: json!({}),
             },
         ];
@@ -5589,6 +5593,8 @@ mod tests {
             online: true,
             spec_type: Some("ac-spec".to_string()),
             parent_id: None,
+            shared: false,
+            owner_name: None,
             raw: json!({}),
         };
         let spec = DeviceSpec {
@@ -5672,6 +5678,8 @@ mod tests {
             online: true,
             spec_type: Some("light-spec".to_string()),
             parent_id: None,
+            shared: false,
+            owner_name: None,
             raw: json!({}),
         };
         assert_eq!(infer_category(&device, None), "light");
@@ -5689,6 +5697,8 @@ mod tests {
             online: true,
             spec_type: Some("urn:miot-spec-v2:device:light:test:1".to_string()),
             parent_id: None,
+            shared: false,
+            owner_name: None,
             raw: json!({}),
         };
         assert_eq!(infer_category(&device, None), "light");
