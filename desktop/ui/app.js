@@ -596,11 +596,17 @@ async function loadHomes() {
     if (generation !== state.accountGeneration) return;
     log.error('Home', `读取家庭失败：${error}`);
     if (await recoverExpiredSession(error)) return;
-    state.loggedIn = false;
-    $('#logout').hidden = true;
+    hideLogin();
+    setShellEnabled(true);
+    $('#syncText').textContent = '连接失败';
+    $('#overviewView').hidden = false;
+    $('#overviewView').innerHTML = `<div class="page-head"><div><div class="eyebrow">网络连接</div><h1 class="page-title">暂时无法读取家庭</h1><p class="page-sub">${esc(String(error))}</p></div><div class="head-actions"><button class="primary-btn" data-home-retry>重试</button><button class="ghost-btn" data-home-relogin>切换账号</button></div></div>`;
+    $('#overviewView').querySelector('[data-home-retry]')?.addEventListener('click', loadHomes);
+    $('#overviewView').querySelector('[data-home-relogin]')?.addEventListener('click', () => {
+      showLogin('initial');
+      startAuth();
+    });
     setStatus(`读取家庭失败：${error}`, 'error');
-    $('#startAuth').disabled = false;
-    setShellEnabled(false);
   }
 }
 
@@ -6944,6 +6950,7 @@ async function boot() {
   });
   renderSidebarRooms();
   if (!invoke) {
+    showLogin('initial');
     setStatus('请从 MiHome Mac 桌面应用打开这个页面', 'error');
     return;
   }

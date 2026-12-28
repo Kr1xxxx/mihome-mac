@@ -1796,3 +1796,15 @@ test('shared single devices and camera quick-control panel are wired across Rust
   assert.match(css, /\.cam-quick-grid\s*\{/);
   assert.match(css, /\.cam-quick-card\s*\{/);
 });
+
+test('login overlay starts hidden to prevent startup flash and go2rtc allows same-bundle signed sidecar fallback', () => {
+  const root = path.resolve(__dirname, '..');
+  const html = fs.readFileSync(path.join(root, 'ui/index.html'), 'utf8');
+  const css = fs.readFileSync(path.join(root, 'ui/styles.css'), 'utf8');
+  const camera = fs.readFileSync(path.join(root, '../core/src/camera.rs'), 'utf8');
+
+  assert.match(html, /<div class="login-layer hide" id="loginLayer" data-tauri-drag-region>/);
+  assert.match(css, /\/\* Login \*\/\s*\.login-layer\s*\{\s*display:\s*grid;\s*\}\s*\.login-layer\.hide\s*\{\s*display:\s*none;/);
+  assert.match(camera, /fn is_same_bundle_sidecar\(/);
+  assert.match(camera, /\.args\(\["--verify", "--strict"\]\)\s*\.arg\(path\)/);
+});

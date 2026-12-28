@@ -1465,18 +1465,70 @@ fn signed_app_bundle_contains(path: &Path) -> bool {
     };
     #[cfg(target_os = "macos")]
     {
-        Command::new("/usr/bin/codesign")
+        let bundle_check = Command::new("/usr/bin/codesign")
             .args(["--verify", "--deep", "--strict"])
             .arg(bundle)
-            .output()
+            .output();
+        if bundle_check
+            .as_ref()
             .map(|output| output.status.success())
             .unwrap_or(false)
+        {
+            return true;
+        }
+        // macOS Finder 自定义图标（Icon\r）或标签会给外层 .app 写入 com.apple.FinderInfo，
+        // 导致整包 --deep --strict 报错，但同包 Contents/MacOS/go2rtc 自身签名仍完好。
+        let same_sidecar = std::env::current_exe()
+            .ok()
+            .is_some_and(|exe| is_same_bundle_sidecar(path, &exe));
+        if same_sidecar {
+            if let Ok(output) = Command::new("/usr/bin/codesign")
+                .args(["--verify", "--strict"])
+                .arg(path)
+                .output()
+            {
+                if output.status.success() {
+                    app_log::warn(
+                        "go2rtc",
+                        format!(
+                            "应用包外层校验未通过（可能存在自定义图标或 Finder 标签），已直接通过内置 go2rtc 签名校验：{}",
+                            path.display()
+                        ),
+                    );
+                    return true;
+                }
+                let detail = String::from_utf8_lossy(&output.stderr);
+                app_log::warn(
+                    "go2rtc",
+                    format!(
+                        "内置 go2rtc 签名校验失败：{}（{}）",
+                        path.display(),
+                        detail.trim()
+                    ),
+                );
+            }
+        }
+        false
     }
     #[cfg(not(target_os = "macos"))]
     {
         let _ = bundle;
         false
     }
+}
+
+fn is_same_bundle_sidecar(path: &Path, current_exe: &Path) -> bool {
+    let resolved_path = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let resolved_exe = fs::canonicalize(current_exe).unwrap_or_else(|_| current_exe.to_path_buf());
+    let Some(path_bundle) = app_bundle_for_path(&resolved_path) else {
+        return false;
+    };
+    let Some(exe_bundle) = app_bundle_for_path(&resolved_exe) else {
+        return false;
+    };
+    path_bundle == exe_bundle
+        && resolved_path.parent().is_some()
+        && resolved_path.parent() == resolved_exe.parent()
 }
 
 fn app_bundle_for_path(path: &Path) -> Option<&Path> {
@@ -2249,6 +2301,24 @@ mod tests {
             Some(Path::new("/Applications/MiHome Mac.app"))
         );
         assert_eq!(app_bundle_for_path(Path::new("/tmp/mihome/go2rtc")), None);
+    }
+
+    #[test]
+    fn same_bundle_sidecar_requires_matching_app_and_macos_dir() {
+        let exe = Path::new("/Applications/MiHome Mac.app/Contents/MacOS/mihome-mac");
+        assert!(is_same_bundle_sidecar(
+            Path::new("/Applications/MiHome Mac.app/Contents/MacOS/go2rtc"),
+            exe
+        ));
+        assert!(!is_same_bundle_sidecar(
+            Path::new("/Applications/Other.app/Contents/MacOS/go2rtc"),
+            exe
+        ));
+        assert!(!is_same_bundle_sidecar(
+            Path::new("/Applications/MiHome Mac.app/Contents/Resources/go2rtc"),
+            exe
+        ));
+        assert!(!is_same_bundle_sidecar(Path::new("/tmp/go2rtc"), exe));
     }
 
     #[test]
