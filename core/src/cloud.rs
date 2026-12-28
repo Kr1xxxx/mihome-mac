@@ -503,7 +503,7 @@ impl MiCloud {
         } else {
             std::collections::HashMap::new()
         };
-        Ok(devices
+        let mut cameras: Vec<crate::CameraDevice> = devices
             .into_iter()
             .flat_map(|device| {
                 let mut raw = device.raw.clone();
@@ -530,7 +530,9 @@ impl MiCloud {
                 .map(crate::camera::expand_camera_channels)
                 .unwrap_or_default()
             })
-            .collect())
+            .collect();
+        crate::camera::mark_local_reachability(&mut cameras);
+        Ok(cameras)
     }
 
     async fn cached_device_network(&self) -> DeviceNetwork {

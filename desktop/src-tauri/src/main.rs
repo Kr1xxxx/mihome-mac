@@ -1253,7 +1253,7 @@ async fn list_cameras(state: State<'_, Arc<AppState>>) -> Result<Vec<CameraDevic
     app_log::info(
         "Camera",
         format!(
-            "已读取 {} 路摄像头（{} 台设备）：在线 {}，带局域网地址 {}",
+            "已读取 {} 路摄像头（{} 台设备）：在线 {}，带局域网地址 {}，同网段直连可达 {}",
             cameras.len(),
             cameras
                 .iter()
@@ -1264,6 +1264,10 @@ async fn list_cameras(state: State<'_, Arc<AppState>>) -> Result<Vec<CameraDevic
             cameras
                 .iter()
                 .filter(|camera| camera.online && camera.ip.is_some())
+                .count(),
+            cameras
+                .iter()
+                .filter(|camera| camera.local_reachable)
                 .count()
         ),
     );

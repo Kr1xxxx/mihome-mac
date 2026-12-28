@@ -240,8 +240,9 @@
               </div>
               <div class="camera-toolbar">
                 <div class="quality-switch" aria-label="连接方式">
+                  <button id="camAutoButton" class="active">自动</button>
                   <button id="camLocalButton">本地</button>
-                  <button id="camRemoteButton" class="active">远程</button>
+                  <button id="camRemoteButton">远程</button>
                 </div>
                 <div class="camera-tools">
                   <button id="camPause" class="cam-tool"><span data-icon="pause"></span>暂停</button>
@@ -267,7 +268,7 @@
           <section class="camera-quick-panel" id="camQuickPanel" aria-label="快速控制面板" hidden></section>
           <section class="camera-timeline" id="camTimeline" aria-label="摄像头事件时间线"></section>
           <aside id="camControls" class="cam-controls" hidden></aside>
-          <p id="camHint" class="fine">优先使用局域网直连；远程连接首次可能需要 10–20 秒。</p>
+          <p id="camHint" class="fine">默认自动择优线路：同局域网优先本地直连，跨网段或未出画自动切换远程。</p>
         </section>
 
         <section id="sceneView" class="page" hidden>

@@ -105,6 +105,8 @@ const state = {
   restartingCameras: new Set(), restartTimers: new Map(), restartAttempts: new Map(), cardProps: new Map(),
   // 本地通道的连续失败次数和它对应的 5→10→20→40 秒退避计时器。
   localRestartAttempts: 0, localRestartTimer: null,
+  localFallbackUntil: new Map(),
+  cameraRouteMode: 'auto',
   environmentValues: new Map(), environmentRequest: 0, environmentRevision: 0,
   environmentRefreshing: false, environmentSyncAt: 0,
   remoteAudio: new Map(),
@@ -3068,7 +3070,7 @@ async function showCameras(options = {}) {
     && !state.activeCamera
     && state.cameras.some((camera) => camera.online)
   ) {
-    startCameraGrid(true, 0);
+    startAutoCameraGrid(0);
   }
 }
 
@@ -4342,8 +4344,11 @@ function renderCameras() {
     card.onclick = () => {
       state.selectedCameraDid = camera.did;
       markSelectedCamera();
-      if (state.selectedCameraDid === camera.did) {
-        $('#camEmpty').textContent = `已选择 ${cameraDisplayName(camera)}，点击“本地”或“远程”打开。`;
+      if (camera.online) {
+        state.cameraRouteMode = 'auto';
+        startAutoCamera(camera);
+      } else {
+        $('#camEmpty').textContent = `${cameraDisplayName(camera)} 当前离线。`;
         updateCameraStage(camera, null, false);
       }
     };
@@ -4356,7 +4361,7 @@ function renderCameras() {
     const art = el('div', 'cam-thumb-art');
     art.append(
       el('span', `live-dot${camera.online ? '' : ' muted'}`),
-      el('span', 'cam-thumb-badge', camera.online ? (camera.ip ? '本地可达' : '仅远程') : '离线'),
+      el('span', 'cam-thumb-badge', camera.online ? (camera.local_reachable ? '本地直连' : '远程可用') : '离线'),
     );
     card.append(art);
     const copy = el('div', 'cam-card-info');
@@ -4371,6 +4376,7 @@ function renderCameras() {
     local.onclick = (event) => {
       event.stopPropagation();
       state.selectedCameraDid = camera.did;
+      state.cameraRouteMode = 'local';
       markSelectedCamera();
       startCameraSet([camera], false);
     };
@@ -4380,6 +4386,7 @@ function renderCameras() {
     remote.onclick = (event) => {
       event.stopPropagation();
       state.selectedCameraDid = camera.did;
+      state.cameraRouteMode = 'remote';
       markSelectedCamera();
       startRemoteCamera(camera);
     };
@@ -4420,7 +4427,7 @@ function applyCameraPresence(changedDids) {
     const dot = card.querySelector('.live-dot');
     if (dot) dot.classList.toggle('muted', !camera.online);
     const badge = card.querySelector('.cam-thumb-badge');
-    if (badge) badge.textContent = camera.online ? (camera.ip ? '本地可达' : '仅远程') : '离线';
+    if (badge) badge.textContent = camera.online ? (camera.local_reachable ? '本地直连' : '远程可用') : '离线';
     const [local, remote] = card.querySelectorAll('.cam-actions .pill');
     if (local) local.disabled = !camera.online || !camera.ip;
     if (remote) remote.disabled = !camera.online;
@@ -4436,9 +4443,12 @@ function updateCameraStage(camera, stream, remote) {
   const modelFallback = MihomeI18n?.t('米家摄像头') || '米家摄像头';
   const lensLabel = isPrimaryLens(camera) ? '' : ` · ${uiText('固定画面')}`;
   $('#camSubtitle').textContent = `${cameraDevice ? roomName(cameraDevice) : cameraFallback} · ${camera.model || modelFallback}${lensLabel}`;
-  $('#camSpec').textContent = camera.ip ? '局域网通道' : '远程通道';
+  $('#camSpec').textContent = state.cameraRouteMode === 'auto'
+    ? (remote ? '自动 · 远程通道' : '自动 · 本地直连')
+    : (remote ? '远程通道' : '局域网通道');
   $('#camLatency').textContent = remote ? '远程' : camera.ip ? '本地' : '等待连接';
   $('#camTransport').textContent = stream ? '通道已建立' : '未连接';
+  $('#camAutoButton')?.classList.toggle('active', state.cameraRouteMode === 'auto');
   $('#camLocalButton').classList.toggle('active', !remote && Boolean(camera.ip));
   $('#camRemoteButton').classList.toggle('active', Boolean(remote));
   $('#camLivePill').classList.toggle('replay', !camera.online);
@@ -5291,8 +5301,75 @@ async function retryRemoteTile(camera, target, generation) {
 function openGridCamera(camera, remote) {
   state.selectedCameraDid = camera.did;
   markSelectedCamera();
-  if (remote) startRemoteCameraSet([camera], false);
+  if (state.cameraRouteMode === 'auto') startAutoCamera(camera);
+  else if (remote) startRemoteCameraSet([camera], false);
   else startCameraSet([camera], false);
+}
+
+const LOCAL_FALLBACK_COOLDOWN_MS = 5 * 60 * 1000;
+const LOCAL_FIRST_FRAME_FALLBACK_MS = 8000;
+
+function isLocalFallbackActive(did) {
+  const until = state.localFallbackUntil.get(did) || 0;
+  if (until <= Date.now()) {
+    state.localFallbackUntil.delete(did);
+    return false;
+  }
+  return true;
+}
+
+function markLocalFallback(cameras) {
+  const until = Date.now() + LOCAL_FALLBACK_COOLDOWN_MS;
+  for (const camera of cameras || []) {
+    if (camera?.did) state.localFallbackUntil.set(camera.did, until);
+  }
+}
+
+function clearLocalFallback() {
+  state.localFallbackUntil.clear();
+}
+
+function cameraCanUseLocal(camera) {
+  return Boolean(
+    camera?.online
+    && camera?.ip
+    && camera.local_reachable === true
+    && !isLocalFallbackActive(camera.did),
+  );
+}
+
+function shouldUseLocalRoute(cameras) {
+  return Array.isArray(cameras) && cameras.length > 0 && cameras.every(cameraCanUseLocal);
+}
+
+function startAutoCamera(camera) {
+  if (!camera) return null;
+  if (!camera.online) {
+    $('#camHint').textContent = `${cameraDisplayName(camera)} 当前离线`;
+    return null;
+  }
+  const useLocal = shouldUseLocalRoute([camera]);
+  log.info('Camera', `自动择优线路（单画面）：${camera.name} -> ${useLocal ? '本地直连' : '远程通道'}`);
+  return useLocal ? startCameraSet([camera], false) : startRemoteCamera(camera);
+}
+
+function startAutoCameraGrid(page) {
+  let target = page;
+  if (target === undefined) {
+    const index = gridCandidates(true).findIndex((camera) => camera.did === state.selectedCameraDid);
+    target = index > 0 ? Math.floor(index / MAX_REMOTE_STREAMS) : 0;
+  }
+  const info = gridPageInfo(true, target);
+  if (!info.cameras.length) {
+    $('#camHint').textContent = '没有在线摄像头';
+    return null;
+  }
+  state.cameraGridPage = info.page;
+  const useLocal = shouldUseLocalRoute(info.cameras);
+  log.info('Camera', `自动择优线路（宫格 ${info.cameras.length} 路）：${useLocal ? '本地直连' : '远程通道'}`);
+  return useLocal
+    ? startCameraSet(info.cameras, true)
+    : startRemoteCameraSet(info.cameras, true);
 }
 
 // 用户主动打开本地画面（选摄像头、切宫格、进页面）时清掉上一次的连续失败
@@ -5385,6 +5462,17 @@ async function startCameraSetNow(cameras, grid) {
       }
       $('#camHint').textContent = `${streams.length} 路画面正在建立本地连接`;
       updateCameraGridPager();
+      setTimeout(() => {
+        if (generation !== state.cameraGeneration || state.remoteActive || !state.cameraGrid) return;
+        const videos = [...document.querySelectorAll('#camGrid video')];
+        if (!videos.some((video) => video.videoWidth > 0)) {
+          log.warn('Camera', `本地宫格 ${Math.round(LOCAL_FIRST_FRAME_FALLBACK_MS / 1000)} 秒无首帧，自动切换远程`);
+          markLocalFallback(usable);
+          toast('本地画面未出画，已自动切换远程');
+          $('#camHint').textContent = '本地画面未出画，已自动切换远程…';
+          startRemoteCameraSet(usable, true);
+        }
+      }, LOCAL_FIRST_FRAME_FALLBACK_MS);
     } else {
       const stream = streams[0];
       $('#camLayout').hidden = false;
@@ -5417,10 +5505,10 @@ async function startCameraSetNow(cameras, grid) {
       watchRemote(video, usable[0], () => restartLocalCamera(usable[0], generation), generation);
       setTimeout(() => {
         if (generation === state.cameraGeneration && !state.remoteActive && !video.videoWidth) {
-          log.warn('Camera', `本地画面 8 秒无首帧：${usable[0].name}`);
+          log.warn('Camera', `本地画面 5 秒无首帧：${usable[0].name}`);
           $('#camHint').textContent = `${usable[0].name} · 本地画面仍在连接，正在等待摄像头响应…`;
         }
-      }, 8000);
+      }, 5000);
       setTimeout(async () => {
         if (
           generation !== state.cameraGeneration
@@ -5428,11 +5516,12 @@ async function startCameraSetNow(cameras, grid) {
           || video.videoWidth
           || state.activeCamera?.did !== usable[0].did
         ) return;
-        log.warn('Camera', `本地画面 15 秒无首帧，自动切换远程：${usable[0].name}`);
+        log.warn('Camera', `本地画面 ${Math.round(LOCAL_FIRST_FRAME_FALLBACK_MS / 1000)} 秒无首帧，自动切换远程：${usable[0].name}`);
+        markLocalFallback([usable[0]]);
         toast('本地画面未出画，已自动切换远程');
         $('#camHint').textContent = `${usable[0].name} · 本地未出画，正在切换远程连接…`;
         await startRemoteCamera(usable[0]);
-      }, 15000);
+      }, LOCAL_FIRST_FRAME_FALLBACK_MS);
       setTimeout(() => diagnoseLocalTimeout(usable[0], video, generation), 25000);
     }
     $('#camGridToggle').textContent = grid ? '单画面' : '宫格';
@@ -5440,10 +5529,11 @@ async function startCameraSetNow(cameras, grid) {
     log.error('Camera', `本地画面启动失败：${error}`);
     if (generation !== undefined && generation !== state.cameraGeneration) return;
     await stopCameraNow('本地启动失败');
-    // 本地通道建不起来时不能把画面停在空白宫格。远程走中继、不受网段限制，
-    // 直接换成远程画面，和单画面「15 秒无首帧自动切远程」保持一致。
+    // 本地通道建不起来时不能把画面停在空白宫格。除内置 go2rtc 缺失外，
+    // 统一记录短暂冷却并自动切到远程中继，保证画面随时能看。
     if (localErrorNeedsRemote(error)) {
       log.warn('Camera', `本地通道不可用，改用远程画面：grid=${grid}`);
+      markLocalFallback(usable);
       $('#camHint').textContent = '本地画面未出画，已自动切换远程';
       toast('本地画面未出画，已自动切换远程');
       // 当前还在 cameraQueue 里，直接调会把队列串成死锁，放到下一轮任务再切。
@@ -5454,10 +5544,11 @@ async function startCameraSetNow(cameras, grid) {
   }
 }
 
-// 后端把「不在同一网段」和「没有局域网地址」都报成启动错误，这两种情况下
-// 本地通道都不会出画，只有远程能救回来。
+// 后端本地取流失败时，只要不是 go2rtc 本身不可用，都自动切到远程中继兜底。
 function localErrorNeedsRemote(error) {
-  return /同一局域网|局域网地址|没有 localip/.test(String(error));
+  const text = String(error || '');
+  if (/找不到 go2rtc|完整性校验/.test(text)) return false;
+  return Boolean(text);
 }
 
 function syncCameraFrozenState(camera, frozen) {
@@ -5507,6 +5598,7 @@ window.addEventListener('offline', () => {
   }, 3000);
 });
 window.addEventListener('online', () => {
+  clearLocalFallback();
   if (offlineAlertTimer) {
     clearTimeout(offlineAlertTimer);
     offlineAlertTimer = null;
@@ -5760,11 +5852,14 @@ async function restartLocalCamera(camera, generation) {
   if (generation !== state.cameraGeneration || state.restartingCameras.has(key)) return;
   if (state.localRestartTimer) return;
   if (state.localRestartAttempts >= LOCAL_RESTART_MAX_ATTEMPTS) {
-    log.warn('Camera', uiText('本地画面自动重连已停止：连续失败 {0} 次：{1}', [state.localRestartAttempts, camera.name]));
-    $('#camHint').textContent = uiText(
-      '{0} 本地画面未能建立，请确认电脑和摄像头在同一局域网，或改用远程画面',
-      [camera.name],
-    );
+    const activeDids = new Set(state.cameraStreams.map((stream) => stream.id));
+    const targets = state.cameras.filter((item) => activeDids.has(item.did));
+    const fallbackTargets = targets.length ? targets : [camera];
+    log.warn('Camera', uiText('本地画面连续失败 {0} 次，自动切换远程：{1}', [state.localRestartAttempts, camera.name]));
+    markLocalFallback(fallbackTargets);
+    toast('本地连接不稳定，已自动切换远程');
+    $('#camHint').textContent = `${camera.name} · 本地连接不稳定，已自动切换远程…`;
+    startRemoteCameraSet(fallbackTargets, state.cameraGrid);
     return;
   }
   state.restartingCameras.add(key);
@@ -6073,15 +6168,28 @@ document.addEventListener('click', async (event) => {
   }
 });
 $('#camReload').onclick = loadCameras;
-$('#camRemoteGrid').onclick = () => startCameraGrid(true);
+$('#camRemoteGrid').onclick = () => {
+  clearLocalFallback();
+  state.cameraRouteMode = 'auto';
+  startAutoCameraGrid();
+};
+$('#camAutoButton')?.addEventListener('click', () => {
+  const camera = state.cameras.find((item) => item.did === state.selectedCameraDid);
+  if (!camera) return toast('先选择一台摄像头', true);
+  clearLocalFallback();
+  state.cameraRouteMode = 'auto';
+  startAutoCamera(camera);
+});
 $('#camLocalButton').onclick = () => {
   const camera = state.cameras.find((item) => item.did === state.selectedCameraDid);
   if (!camera) return toast('先选择一台摄像头', true);
+  state.cameraRouteMode = 'local';
   startCameraSet([camera], false);
 };
 $('#camRemoteButton').onclick = () => {
   const camera = state.cameras.find((item) => item.did === state.selectedCameraDid);
   if (!camera) return toast('先选择一台摄像头', true);
+  state.cameraRouteMode = 'remote';
   startRemoteCamera(camera);
 };
 
@@ -6247,8 +6355,16 @@ function updateCameraGridPager() {
   $('#camGridNext').disabled = info.page >= info.pages - 1;
 }
 
-$('#camGridPrev').onclick = () => startCameraGrid(state.remoteActive, state.cameraGridPage - 1);
-$('#camGridNext').onclick = () => startCameraGrid(state.remoteActive, state.cameraGridPage + 1);
+$('#camGridPrev').onclick = () => (
+  state.cameraRouteMode === 'auto'
+    ? startAutoCameraGrid(state.cameraGridPage - 1)
+    : startCameraGrid(state.remoteActive, state.cameraGridPage - 1)
+);
+$('#camGridNext').onclick = () => (
+  state.cameraRouteMode === 'auto'
+    ? startAutoCameraGrid(state.cameraGridPage + 1)
+    : startCameraGrid(state.remoteActive, state.cameraGridPage + 1)
+);
 
 $('#camGridToggle').onclick = () => {
   if (state.cameraGrid) {
@@ -6256,8 +6372,11 @@ $('#camGridToggle').onclick = () => {
     const candidates = gridCandidates(remote);
     const camera = candidates.find((item) => item.did === state.selectedCameraDid) || candidates[0];
     if (!camera) return;
-    if (remote) startRemoteCameraSet([camera], false);
+    if (state.cameraRouteMode === 'auto') startAutoCamera(camera);
+    else if (remote) startRemoteCameraSet([camera], false);
     else startCameraSet([camera], false);
+  } else if (state.cameraRouteMode === 'auto') {
+    startAutoCameraGrid();
   } else {
     startCameraGrid(state.remoteActive);
   }

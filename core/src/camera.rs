@@ -56,6 +56,9 @@ pub struct CameraDevice {
     #[serde(default = "default_channel_count")]
     pub channel_count: u32,
     pub spec_type: Option<String>,
+    /// 本机当前是否与摄像头处于同一 IPv4 局域网段，用于前端自动择优线路。
+    #[serde(default)]
+    pub local_reachable: bool,
 }
 
 fn default_channel_count() -> u32 {
@@ -718,6 +721,20 @@ fn local_source_reachable(cameras: &[CameraDevice]) -> Vec<CameraDevice> {
         })
         .cloned()
         .collect()
+}
+
+pub fn mark_local_reachability(cameras: &mut [CameraDevice]) {
+    let networks = local_ipv4_networks();
+    apply_local_reachability(cameras, networks.as_deref());
+}
+
+fn apply_local_reachability(cameras: &mut [CameraDevice], networks: Option<&[(u32, u32)]>) {
+    for camera in cameras {
+        camera.local_reachable = match (camera.online, camera.ip.as_deref(), networks) {
+            (true, Some(ip), Some(nets)) => ipv4_in_networks(ip, nets),
+            _ => false,
+        };
+    }
 }
 
 /// 地址是否落在给定网段内。非 IPv4 的取值放行，交给 go2rtc 自己判断。
@@ -1647,6 +1664,7 @@ pub fn camera_from_raw(
         channel,
         channel_count,
         spec_type,
+        local_reachable: false,
     })
 }
 
@@ -1872,6 +1890,7 @@ mod tests {
             channel: 0,
             channel_count: 1,
             spec_type: None,
+            local_reachable: false,
         };
         let yaml = cameras_yaml(&[camera], "20373857", "secret", false).unwrap();
         assert!(yaml.contains("channel=0"));
@@ -1956,6 +1975,7 @@ mod tests {
             channel: 0,
             channel_count: 2,
             spec_type: None,
+            local_reachable: false,
         };
         let lenses = expand_camera_channels(camera);
         let yaml = cameras_yaml(&lenses, "20373857", "secret", false).unwrap();
@@ -1978,6 +1998,7 @@ mod tests {
             channel: 1,
             channel_count: 2,
             spec_type: None,
+            local_reachable: false,
         };
         let yaml = cameras_yaml(&[camera], "20373857", "secret", false).unwrap();
         assert!(yaml.contains("did=1178828157&"));
@@ -1998,7 +2019,27 @@ mod tests {
             channel: 0,
             channel_count: 1,
             spec_type: None,
+            local_reachable: false,
         }
+    }
+
+    #[test]
+    fn apply_local_reachability_marks_same_subnet_online_cameras() {
+        let mut cameras = vec![
+            camera_at(Some("192.168.31.150")),
+            camera_at(Some("192.168.5.20")),
+            camera_at(None),
+        ];
+        cameras[0].online = true;
+        cameras[1].online = true;
+        let nets = [(
+            u32::from_be_bytes([192, 168, 31, 0]),
+            u32::from_be_bytes([255, 255, 255, 0]),
+        )];
+        apply_local_reachability(&mut cameras, Some(&nets));
+        assert!(cameras[0].local_reachable);
+        assert!(!cameras[1].local_reachable);
+        assert!(!cameras[2].local_reachable);
     }
 
     #[test]
@@ -2071,6 +2112,7 @@ mod tests {
             channel: 0,
             channel_count: 1,
             spec_type: None,
+            local_reachable: false,
         };
         let yaml = cameras_yaml(&[camera], "20373857", "secret", true).unwrap();
         assert!(yaml.contains("\"1178828157-raw\": \"xiaomi://"));

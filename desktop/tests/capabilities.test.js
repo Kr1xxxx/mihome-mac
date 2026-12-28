@@ -1344,7 +1344,7 @@ test('local playback falls back to remote when no first frame arrives', () => {
   const source = fs.readFileSync(path.join(root, 'ui/app.js'), 'utf8');
   assert.match(source, /本地画面未出画，已自动切换远程/);
   assert.match(source, /本地未出画，正在切换远程连接/);
-  assert.match(source, /\}, 15000\);/);
+  assert.match(source, /\}, LOCAL_FIRST_FRAME_FALLBACK_MS\);/);
 });
 
 test('local player can fall back to MSE without ICE', () => {
@@ -1807,4 +1807,21 @@ test('login overlay starts hidden to prevent startup flash and go2rtc allows sam
   assert.match(css, /\/\* Login \*\/\s*\.login-layer\s*\{\s*display:\s*grid;\s*\}\s*\.login-layer\.hide\s*\{\s*display:\s*none;/);
   assert.match(camera, /fn is_same_bundle_sidecar\(/);
   assert.match(camera, /\.args\(\["--verify", "--strict"\]\)\s*\.arg\(path\)/);
+});
+
+test('camera view defaults to automatic best-route selection with local reachability and 8s remote fallback', () => {
+  const root = path.resolve(__dirname, '..');
+  const camera = fs.readFileSync(path.join(root, '../core/src/camera.rs'), 'utf8');
+  const cloud = fs.readFileSync(path.join(root, '../core/src/cloud.rs'), 'utf8');
+  const html = fs.readFileSync(path.join(root, 'ui/index.html'), 'utf8');
+  const app = fs.readFileSync(path.join(root, 'ui/app.js'), 'utf8');
+
+  assert.match(camera, /pub local_reachable: bool,/);
+  assert.match(camera, /pub fn mark_local_reachability\(/);
+  assert.match(cloud, /crate::camera::mark_local_reachability\(&mut cameras\);/);
+  assert.match(html, /<button id="camAutoButton" class="active">自动<\/button>/);
+  assert.match(app, /const LOCAL_FIRST_FRAME_FALLBACK_MS = 8000;/);
+  assert.match(app, /function startAutoCameraGrid\(/);
+  assert.match(app, /function startAutoCamera\(/);
+  assert.match(app, /function shouldUseLocalRoute\(/);
 });
