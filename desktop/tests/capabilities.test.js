@@ -723,7 +723,7 @@ test('remote reconnect preserves audio and first-frame stalls trigger recovery',
   assert.match(app, /声音已打开/);
   assert.match(app, /画面长时间没有首帧/);
   assert.match(app, /REMOTE_FIRST_FRAME_TIMEOUT = 15000/);
-  assert.match(app, /CAMERA_STALL_INTERVALS = 3/);
+  assert.match(app, /CAMERA_STALL_INTERVALS = 1/);
 });
 
 test('camera watchdog stands down while the page is hidden', () => {
@@ -740,9 +740,10 @@ test('camera watchdog stands down while the page is hidden', () => {
   // The background interval must not be billed to the first-frame budget.
   assert.match(watch, /visibleSince \+= Date\.now\(\) - hiddenAt;/);
   assert.match(watch, /Date\.now\(\) - visibleSince >= firstFrameTimeout/);
-  // Progress samples taken before the absence are stale after it.
-  assert.match(watch, /lastFrames = -1;/);
-  assert.match(watch, /lastTime = -1;/);
+  // Progress samples taken before the absence are re-anchored on return with a
+  // short grace period so a stream that died during sleep is caught within 2 s.
+  assert.match(watch, /CAMERA_VISIBLE_GRACE_MS/);
+  assert.match(watch, /lastTime = video\.currentTime;/);
   assert.doesNotMatch(watch, /Date\.now\(\) - startedAt >= firstFrameTimeout/);
 });
 
@@ -1733,18 +1734,29 @@ test('monitor 4-grid is the default landing view and each tile ships a compact s
   assert.match(css, /\.cam-tile-badge\[data-state="error"\]/);
 });
 
-test('cameras automatically switch to red alert on 5-second freeze or offline and support zero-footprint per-tile stop', () => {
-  const app = fs.readFileSync(path.resolve(__dirname, '../ui/app.js'), 'utf8');
-  const css = fs.readFileSync(path.resolve(__dirname, '../ui/styles.css'), 'utf8');
-  assert.match(app, /const CAMERA_FREEZE_PAUSED_MS = 5000;/);
-  assert.match(app, /function syncCameraFrozenState\(camera, frozen\)/);
-  assert.match(app, /video\.requestVideoFrameCallback\(onVideoFrame\)/);
+test('cameras detect 3-second freeze via 1Hz frame counters, show red border + top banner, auto-reconnect, and support zero-footprint per-tile stop', () => {
+  const root = path.resolve(__dirname, '..');
+  const app = fs.readFileSync(path.join(root, 'ui/app.js'), 'utf8');
+  const html = fs.readFileSync(path.join(root, 'ui/index.html'), 'utf8');
+  const css = fs.readFileSync(path.join(root, 'ui/styles.css'), 'utf8');
+  const mainRs = fs.readFileSync(path.join(root, 'src-tauri/src/main.rs'), 'utf8');
+  assert.match(app, /const CAMERA_FREEZE_PAUSED_MS = 3000;/);
+  assert.match(app, /const CAMERA_STALL_INTERVALS = 1;/);
+  assert.doesNotMatch(app, /requestVideoFrameCallback/);
+  assert.match(app, /function syncCameraFrozenState\(camera, frozen/);
+  assert.match(app, /function renderCameraAlertBanner\(/);
+  assert.match(app, /window\.addEventListener\('mihome-system-woke'/);
   assert.match(app, /frozenFor >= CAMERA_FREEZE_PAUSED_MS/);
-  assert.match(app, /tileTarget\.setState\('signal-lost', '信号中断'\)/);
+  assert.match(app, /tileTarget\.setState\('signal-lost', label\)/);
   assert.match(app, /window\.addEventListener\('offline'/);
   assert.match(app, /async function stopGridTile\(camera, target/);
   assert.match(app, /invoke\('camera_remote_stop', \{ did: camera\.did \}\)/);
+  assert.match(html, /id="camAlertBanner"/);
+  assert.match(css, /\.cam-alert-banner\s*\{/);
+  assert.match(css, /\.cam-tile-heartbeat\s*\{/);
+  assert.match(css, /\.cam-tile\.just-recovered::after\s*\{/);
   assert.match(css, /\.cam-tile-alert\s*\{[\s\S]*?\.cam-tile-alert-text::before\s*\{[\s\S]*?#ef4444/);
+  assert.match(mainRs, /mihome-system-woke/);
 });
 
 test('grid tiles expose a 6-dot drag handle to swap positions without restarting streams', () => {

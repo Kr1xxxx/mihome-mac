@@ -6,8 +6,9 @@ const MAX_REMOTE_STREAMS = 4;
 const MAX_LOCAL_GRID_STREAMS = 9;
 const MAX_REMOTE_START_CONCURRENCY = 4;
 const REMOTE_FIRST_FRAME_TIMEOUT = 15000;
-const CAMERA_STALL_INTERVALS = 3;
-const CAMERA_FREEZE_PAUSED_MS = 5000;
+const CAMERA_STALL_INTERVALS = 1;
+const CAMERA_FREEZE_PAUSED_MS = 3000;
+const CAMERA_VISIBLE_GRACE_MS = 2000;
 // 本地通道重建只有有限次机会：摄像头不在同一网段时，每一轮都要起 go2rtc 和
 // ffmpeg、等满超时、再全部拆掉，无限重试会把主线程拖死。三个常量分别对应
 // 单次重建的退避基数、退避上限和连续失败多少次后停止自动重试。
@@ -99,6 +100,7 @@ const state = {
   deviceFilter: 'all', deviceQuery: '', cameraQuery: '', cameraSessionStartedAt: null, cameraPaused: false,
   remoteWatch: null, remoteWatches: [], cameraWatches: new Map(), cameraRecoveringUntil: new Map(),
   cameraTiles: new Map(), pausedTiles: new Set(), stoppedTiles: new Set(),
+  cameraAlerts: new Map(), cameraRecoveredTimers: new Map(), pendingWakeRecovery: false, wakeProbeAt: 0,
   cameraGeneration: 0, cameraControlsRequest: 0,
   cameraStopSequence: 0, cameraStopping: null,
   cameraQueue: Promise.resolve(),
@@ -4564,7 +4566,7 @@ async function startRemoteCameraSetNow(cameras, grid) {
     for (const camera of selected) {
       const target = buildGridTile(camera, {
         remote: true,
-        onRetry: () => retryRemoteTile(camera, target, generation),
+        onRetry: () => retryRemoteTile(camera, target, generation, { resetBackoff: true }),
         onStop: () => stopGridTile(camera, target, { remote: true, generation }),
       });
       $('#camGrid').append(target.tile);
@@ -4642,10 +4644,30 @@ async function startRemoteCameraSetNow(cameras, grid) {
       return stream;
     } catch (error) {
       failures.push(error);
+      if (generation !== state.cameraGeneration || state.stoppedTiles.has(camera.did)) {
+        return null;
+      }
       if (grid) {
         const target = tiles.get(camera.did);
         if (target) {
-          target.setState('error', '连接失败');
+          target.setState('error', '连接失败 · 等待重连');
+          setCameraAlert(camera, {
+            reason: '连接失败，正在自动重连',
+            state: 'error',
+            retry: () => retryRemoteTile(camera, target, generation, { resetBackoff: true }),
+          });
+          const prevTimer = state.restartTimers.get(camera.did);
+          if (prevTimer) clearTimeout(prevTimer);
+          const attempts = (state.restartAttempts.get(camera.did) || 0) + 1;
+          state.restartAttempts.set(camera.did, attempts);
+          const delay = Math.min(30000, 4000 * 2 ** (attempts - 1));
+          const timer = setTimeout(() => {
+            state.restartTimers.delete(camera.did);
+            if (generation === state.cameraGeneration && state.remoteActive && !state.stoppedTiles.has(camera.did)) {
+              retryRemoteTile(camera, target, generation, { resetBackoff: false });
+            }
+          }, delay);
+          state.restartTimers.set(camera.did, timer);
         }
       }
       log.error('Camera', `远程画面失败：${camera.name} ${String(error)}`);
@@ -5050,6 +5072,12 @@ function buildGridTile(camera, { remote, onRetry, onStop }) {
   tile.title = cameraDisplayName(camera);
   const stage = el('div', 'cam-tile-stage');
   stage.append(el('span', 'cam-tile-title', cameraDisplayName(camera)));
+  const heartbeat = el('span', 'cam-tile-heartbeat');
+  heartbeat.hidden = true;
+  const heartbeatDot = el('i', 'cam-tile-hb-dot');
+  heartbeatDot.setAttribute('aria-hidden', 'true');
+  const heartbeatTime = el('span', 'cam-tile-hb-time', '--:--:--');
+  heartbeat.append(heartbeatDot, heartbeatTime);
   const status = el('span', 'cam-tile-status', '正在连接…');
   const pausedTag = el('span', 'cam-tile-paused-tag', '已暂停');
   pausedTag.hidden = true;
@@ -5057,7 +5085,7 @@ function buildGridTile(camera, { remote, onRetry, onStop }) {
   alertLayer.hidden = true;
   const alertLabel = el('strong', 'cam-tile-alert-text', uiText('信号中断'));
   alertLayer.append(alertLabel);
-  stage.append(status, pausedTag, alertLayer);
+  stage.append(heartbeat, status, pausedTag, alertLayer);
 
   const bar = el('div', 'cam-tile-bar');
   const dragHandle = el('button', 'cam-tile-drag');
@@ -5093,6 +5121,8 @@ function buildGridTile(camera, { remote, onRetry, onStop }) {
   const controller = {
     tile,
     stage,
+    heartbeat,
+    heartbeatTime,
     status,
     pausedTag,
     alertLayer,
@@ -5105,8 +5135,34 @@ function buildGridTile(camera, { remote, onRetry, onStop }) {
     video: null,
     state: 'connecting',
     autoFrozen: false,
+    beatToggle: false,
+    markFramePulse(now = Date.now()) {
+      heartbeat.hidden = false;
+      heartbeat.classList.remove('is-stale', 'is-lost');
+      controller.beatToggle = !controller.beatToggle;
+      heartbeat.dataset.beat = controller.beatToggle ? 'a' : 'b';
+      heartbeatTime.textContent = formatShortClock(now);
+    },
+    markFrameStale(lost = false) {
+      if (heartbeat.hidden) return;
+      heartbeat.classList.toggle('is-stale', !lost);
+      heartbeat.classList.toggle('is-lost', Boolean(lost));
+    },
+    flashRecovered() {
+      tile.classList.remove('just-recovered');
+      void tile.offsetWidth;
+      tile.classList.add('just-recovered');
+      const prev = state.cameraRecoveredTimers.get(camera.did);
+      if (prev) clearTimeout(prev);
+      const timer = setTimeout(() => {
+        tile.classList.remove('just-recovered');
+        state.cameraRecoveredTimers.delete(camera.did);
+      }, 1200);
+      state.cameraRecoveredTimers.set(camera.did, timer);
+    },
     setState(next, overlayText) {
       const meta = TILE_STATE_META[next] || TILE_STATE_META.connecting;
+      const wasAlert = controller.state === 'signal-lost' || controller.state === 'error' || controller.state === 'reconnecting';
       controller.state = next;
       tile.dataset.tileState = next;
       badge.dataset.state = next === 'signal-lost' ? 'error' : next;
@@ -5115,7 +5171,12 @@ function buildGridTile(camera, { remote, onRetry, onStop }) {
       const isAlert = next === 'signal-lost' || next === 'error';
       alertLayer.hidden = !isAlert;
       if (isAlert) {
-        alertLabel.textContent = uiText(overlayText || '信号中断');
+        alertLabel.textContent = uiText(overlayText || '画面已停住');
+        controller.markFrameStale(true);
+      } else if (next === 'stopped' || next === 'paused') {
+        heartbeat.hidden = true;
+      } else if (next === 'live' && wasAlert) {
+        controller.flashRecovered();
       }
       if (next === 'live' || next === 'paused' || isAlert || (next === 'connecting' && controller.video)) {
         status.hidden = true;
@@ -5176,6 +5237,7 @@ function buildGridTile(camera, { remote, onRetry, onStop }) {
     } else {
       controller.autoFrozen = false;
       state.pausedTiles.add(camera.did);
+      clearCameraAlert(camera.did);
       video.dataset.userPaused = '1';
       video.pause();
       controller.setState('paused');
@@ -5195,6 +5257,7 @@ async function stopGridTile(camera, target, { remote, generation }) {
   if (!camera || !target || generation !== state.cameraGeneration) return;
   state.stoppedTiles.add(camera.did);
   state.pausedTiles.delete(camera.did);
+  clearCameraAlert(camera.did);
   target.autoFrozen = false;
   const watch = state.cameraWatches.get(camera.did);
   if (watch) {
@@ -5239,9 +5302,11 @@ function createTileVideo(camera, target, remote) {
   video.muted = true;
   video.playsInline = true;
   const markLive = () => {
-    if (state.pausedTiles.has(camera.did) || video.paused) return;
+    if (state.pausedTiles.has(camera.did) || video.paused || !video.videoWidth) return;
     target.autoFrozen = false;
+    clearCameraAlert(camera.did);
     target.setState('live');
+    target.markFramePulse();
   };
   video.addEventListener('playing', markLive);
   video.addEventListener('loadeddata', markLive);
@@ -5257,16 +5322,18 @@ function createTileVideo(camera, target, remote) {
   return video;
 }
 
-async function retryRemoteTile(camera, target, generation) {
-  if (!camera || generation !== state.cameraGeneration) return;
+async function retryRemoteTile(camera, target, generation, { resetBackoff = false } = {}) {
+  if (!camera || generation !== state.cameraGeneration || state.stoppedTiles.has(camera.did)) return;
   const existingTimer = state.restartTimers.get(camera.did);
   if (existingTimer) clearTimeout(existingTimer);
   state.restartTimers.delete(camera.did);
-  state.restartAttempts.delete(camera.did);
+  if (resetBackoff) state.restartAttempts.delete(camera.did);
   if (target.video) {
     restartRemoteCamera(camera, target.video, generation);
     return;
   }
+  if (state.restartingCameras.has(camera.did)) return;
+  state.restartingCameras.add(camera.did);
   try {
     const stream = await invoke('camera_remote_start', {
       did: camera.did, quality: 1, audio: false,
@@ -5276,6 +5343,7 @@ async function retryRemoteTile(camera, target, generation) {
       invoke('camera_remote_stop', { did: camera.did }).catch(() => {});
       return;
     }
+    state.restartAttempts.delete(camera.did);
     state.cameraStreams = [
       ...state.cameraStreams.filter((item) => item.id !== stream.id),
       stream,
@@ -5291,9 +5359,28 @@ async function retryRemoteTile(camera, target, generation) {
     );
     watchRemote(video, camera, () => restartRemoteCamera(camera, video, generation), generation);
   } catch (error) {
-    if (generation !== state.cameraGeneration) return;
-    target.setState('error', '连接失败');
+    if (generation !== state.cameraGeneration || state.stoppedTiles.has(camera.did)) return;
+    target.setState('error', '连接失败 · 自动重试中');
+    setCameraAlert(camera, {
+      reason: '连接失败，等待自动重试',
+      state: 'error',
+      retry: () => retryRemoteTile(camera, target, generation, { resetBackoff: true }),
+    });
+    const prevTimer = state.restartTimers.get(camera.did);
+    if (prevTimer) clearTimeout(prevTimer);
+    const attempts = (state.restartAttempts.get(camera.did) || 0) + 1;
+    state.restartAttempts.set(camera.did, attempts);
+    const delay = Math.min(60000, 5000 * 2 ** (attempts - 1));
+    const timer = setTimeout(() => {
+      state.restartTimers.delete(camera.did);
+      if (generation === state.cameraGeneration && state.remoteActive && !state.stoppedTiles.has(camera.did)) {
+        retryRemoteTile(camera, target, generation, { resetBackoff: false });
+      }
+    }, delay);
+    state.restartTimers.set(camera.did, timer);
     log.error('Camera', `远程画面失败：${camera.name} ${String(error)}`);
+  } finally {
+    state.restartingCameras.delete(camera.did);
   }
 }
 
@@ -5428,7 +5515,13 @@ async function startCameraSetNow(cameras, grid) {
       const onTileStall = (camera, target, video) => {
         if (generation !== state.cameraGeneration || state.pausedTiles.has(camera.did)) return;
         stalled.add(camera.did);
-        target.setState('error', '没有画面，点击重试');
+        const allStalled = stalled.size >= streams.length;
+        target.setState('error', allStalled ? '本地画面已停住 · 重连中' : '没有画面，点击重试');
+        setCameraAlert(camera, {
+          reason: allStalled ? '本地画面已停住，正在重连' : '本地画面停住，可点立即重连',
+          state: 'error',
+          retry: () => retryLocalCameraNow(camera, generation),
+        });
         target.status.onclick = (event) => {
           event.stopPropagation();
           retryLocalCameraNow(camera, generation);
@@ -5438,12 +5531,13 @@ async function startCameraSetNow(cameras, grid) {
         video.addEventListener('playing', () => {
           if (generation !== state.cameraGeneration) return;
           stalled.delete(camera.did);
+          clearCameraAlert(camera.did);
           if (!state.pausedTiles.has(camera.did)) target.setState('live');
           // 真出画了才算这一轮重建成功，退避计数回到起点。
           state.localRestartAttempts = 0;
           watchRemote(video, camera, () => onTileStall(camera, target, video), generation);
         }, { once: true });
-        if (stalled.size >= streams.length) restartLocalCamera(camera, generation);
+        if (allStalled) restartLocalCamera(camera, generation);
       };
       for (const stream of streams) {
         const camera = usable.find((item) => item.did === stream.id);
@@ -5551,35 +5645,170 @@ function localErrorNeedsRemote(error) {
   return Boolean(text);
 }
 
-function syncCameraFrozenState(camera, frozen) {
+function formatShortClock(ts = Date.now()) {
+  const d = new Date(ts);
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+}
+
+function renderCameraAlertBanner() {
+  const banner = $('#camAlertBanner');
+  const text = $('#camAlertText');
+  if (!banner || !text) return;
+  const entries = [...state.cameraAlerts.values()];
+  if (!entries.length || state.page !== 'camera') {
+    banner.hidden = true;
+    return;
+  }
+  const now = Date.now();
+  const summary = entries.slice(0, 3).map((item) => {
+    const secs = Math.max(1, Math.floor((now - item.since) / 1000));
+    return `${item.name}（${item.reason} ${secs}s）`;
+  }).join(' · ');
+  const extra = entries.length > 3 ? ` 等 ${entries.length} 路` : '';
+  text.textContent = `${summary}${extra}`;
+  banner.hidden = false;
+}
+
+function setCameraAlert(camera, { reason = '画面已停住', state: alertState = 'signal-lost', retry = null } = {}) {
+  if (!camera?.did) return;
+  const existing = state.cameraAlerts.get(camera.did);
+  state.cameraAlerts.set(camera.did, {
+    did: camera.did,
+    name: cameraDisplayName(camera),
+    reason,
+    state: alertState,
+    since: existing?.since || Date.now(),
+    retry: retry || existing?.retry || null,
+  });
+  renderCameraAlertBanner();
+}
+
+function clearCameraAlert(did) {
+  if (!did || !state.cameraAlerts.has(did)) return;
+  state.cameraAlerts.delete(did);
+  renderCameraAlertBanner();
+}
+
+function clearAllCameraAlerts() {
+  if (!state.cameraAlerts.size) {
+    const banner = $('#camAlertBanner');
+    if (banner) banner.hidden = true;
+    return;
+  }
+  state.cameraAlerts.clear();
+  renderCameraAlertBanner();
+}
+
+function retryAlertedCameras() {
+  const entries = [...state.cameraAlerts.values()];
+  if (!entries.length) {
+    if (state.cameraGrid) startAutoCameraGrid(state.cameraGridPage);
+    else if (state.activeCamera) startAutoCamera(state.activeCamera);
+    return;
+  }
+  const generation = state.cameraGeneration;
+  let unhandled = 0;
+  for (const item of entries) {
+    if (typeof item.retry === 'function') {
+      item.retry();
+      continue;
+    }
+    const camera = state.cameras.find((c) => c.did === item.did);
+    const target = state.cameraTiles.get(item.did);
+    if (camera && state.cameraGrid && target && !state.stoppedTiles.has(camera.did)) {
+      if (state.remoteActive) retryRemoteTile(camera, target, generation, { resetBackoff: true });
+      else retryLocalCameraNow(camera, generation);
+    } else if (camera && !state.cameraGrid && state.activeCamera?.did === camera.did) {
+      if (state.remoteActive) restartRemoteCamera(camera, $('#camVideo'), generation);
+      else retryLocalCameraNow(camera, generation);
+    } else {
+      unhandled += 1;
+    }
+  }
+  if (unhandled > 0) {
+    if (state.cameraGrid) startAutoCameraGrid(state.cameraGridPage);
+    else if (state.activeCamera) startAutoCamera(state.activeCamera);
+  }
+}
+
+function syncCameraFrozenState(camera, frozen, { frozenSeconds = 0, reason = '画面已停住', retry = null } = {}) {
   if (!camera) return;
   const tileTarget = state.cameraTiles.get(camera.did);
+  const label = frozenSeconds >= 1 ? `${reason} · ${frozenSeconds}s` : reason;
   if (tileTarget && !state.stoppedTiles.has(camera.did)) {
     if (frozen) {
-      if (tileTarget.state === 'live' || tileTarget.state === 'connecting' || tileTarget.state === 'reconnecting') {
+      if (tileTarget.state === 'live' || tileTarget.state === 'connecting' || tileTarget.state === 'reconnecting' || tileTarget.state === 'signal-lost') {
         tileTarget.autoFrozen = true;
-        tileTarget.setState('signal-lost', '信号中断');
+        tileTarget.setState('signal-lost', label);
       }
-    } else if (tileTarget.autoFrozen && !state.pausedTiles.has(camera.did)) {
-      tileTarget.autoFrozen = false;
-      if (tileTarget.state === 'signal-lost' || tileTarget.state === 'paused' || tileTarget.state === 'connecting') {
-        tileTarget.setState('live');
+      setCameraAlert(camera, { reason, state: 'signal-lost', retry });
+    } else {
+      const wasFrozen = Boolean(tileTarget.autoFrozen) || state.cameraAlerts.has(camera.did);
+      clearCameraAlert(camera.did);
+      if (tileTarget.autoFrozen && !state.pausedTiles.has(camera.did)) {
+        tileTarget.autoFrozen = false;
+        if (tileTarget.state === 'signal-lost' || tileTarget.state === 'paused' || tileTarget.state === 'connecting' || tileTarget.state === 'reconnecting') {
+          tileTarget.setState('live');
+        }
+      } else if (wasFrozen && tileTarget.state === 'live') {
+        tileTarget.flashRecovered();
       }
     }
+  } else if (frozen) {
+    setCameraAlert(camera, { reason, state: 'signal-lost', retry });
+  } else {
+    clearCameraAlert(camera.did);
   }
   if (!state.cameraGrid && state.activeCamera?.did === camera.did) {
     const frame = document.querySelector('.camera-frame');
-    frame?.classList.toggle('signal-lost', Boolean(frozen && !state.cameraPaused));
+    const wasLost = frame?.classList.contains('signal-lost');
+    const isLost = Boolean(frozen && !state.cameraPaused);
+    frame?.classList.toggle('signal-lost', isLost);
+    if (wasLost && !isLost && frame) {
+      frame.classList.remove('just-recovered');
+      void frame.offsetWidth;
+      frame.classList.add('just-recovered');
+      const prev = state.cameraRecoveredTimers.get('__single__');
+      if (prev) clearTimeout(prev);
+      const timer = setTimeout(() => {
+        frame.classList.remove('just-recovered');
+        state.cameraRecoveredTimers.delete('__single__');
+      }, 1200);
+      state.cameraRecoveredTimers.set('__single__', timer);
+    }
     const livePill = $('#camLivePill');
     if (livePill) {
-      const isLost = Boolean(frozen && !state.cameraPaused);
       livePill.classList.toggle('replay', !camera.online);
       livePill.classList.toggle('paused', state.cameraPaused);
       livePill.classList.toggle('alert', isLost);
-      livePill.innerHTML = `<i></i>${!camera.online ? 'OFFLINE' : isLost ? uiText('信号中断') : state.cameraPaused ? uiText('已暂停') : uiText('实时')}`;
+      livePill.innerHTML = `<i></i>${!camera.online ? 'OFFLINE' : isLost ? esc(uiText(label)) : state.cameraPaused ? uiText('已暂停') : uiText('实时')}`;
     }
   }
 }
+
+function recoverCamerasAfterWake() {
+  if (!state.loggedIn || state.page !== 'camera' || !state.cameraStreams.length) {
+    state.pendingWakeRecovery = false;
+    return;
+  }
+  if (document.hidden) {
+    state.pendingWakeRecovery = true;
+    return;
+  }
+  state.pendingWakeRecovery = false;
+  clearLocalFallback();
+  // 不盲目推翻已经自行恢复的健康画面，也不重启用户手动停止的格子：
+  // 1) 已有告警的路立刻重连；2) 其余流记下 wakeProbeAt，交由 1Hz 看门狗在 2 秒内
+  // 逐路核验真帧进度，停掉的自动单路标红重连、活着的零打扰。
+  state.wakeProbeAt = Date.now();
+  log.info('Camera', '电脑从睡眠恢复，开始核验监控画面状态');
+  if (state.cameraAlerts.size) {
+    retryAlertedCameras();
+  }
+}
+
+window.addEventListener('mihome-system-woke', recoverCamerasAfterWake);
 
 let offlineAlertTimer = null;
 window.addEventListener('offline', () => {
@@ -5589,11 +5818,13 @@ window.addEventListener('offline', () => {
     if (navigator.onLine !== false || state.page !== 'camera') return;
     for (const [did, target] of state.cameraTiles.entries()) {
       if (state.stoppedTiles.has(did) || state.pausedTiles.has(did)) continue;
+      const camera = state.cameras.find((item) => item.did === did);
       target.autoFrozen = true;
-      target.setState('signal-lost', '信号中断');
+      target.setState('signal-lost', '网络断开');
+      if (camera) setCameraAlert(camera, { reason: '网络断开', state: 'signal-lost' });
     }
     if (!state.cameraGrid && state.activeCamera && !state.cameraPaused) {
-      syncCameraFrozenState(state.activeCamera, true);
+      syncCameraFrozenState(state.activeCamera, true, { reason: '网络断开' });
     }
   }, 3000);
 });
@@ -5603,8 +5834,13 @@ window.addEventListener('online', () => {
     clearTimeout(offlineAlertTimer);
     offlineAlertTimer = null;
   }
+  if (state.page === 'camera' && state.cameraAlerts.size) {
+    retryAlertedCameras();
+  }
 });
 
+// 零功耗 1Hz 真帧看门狗：每秒仅读取一次浏览器内置 totalVideoFrames 整数，
+// 不注册每帧 JS 回调，也不做像素截帧。
 function watchRemote(video, camera, onStall, generation) {
   const previousTimer = state.cameraWatches.get(camera.did);
   if (previousTimer) {
@@ -5613,44 +5849,16 @@ function watchRemote(video, camera, onStall, generation) {
   }
   let lastTime = -1;
   let lastFrames = -1;
-  let rVfcFrames = 0;
-  let lastRvfcFrames = -1;
-  let rVfcId = null;
   let lastProgressAt = 0;
   let frozenPaused = false;
   let stalled = 0;
   let hadFrames = false;
   let hiddenAt = 0;
+  let lastWakeProbeSeen = state.wakeProbeAt || 0;
   const firstFrameTimeout = state.remoteActive ? REMOTE_FIRST_FRAME_TIMEOUT : 30000;
-  // Only time spent in the foreground counts towards the first-frame budget.
-  // A window in the background stops decoding, and charging that interval to
-  // the stream would rebuild a perfectly healthy channel on every return.
   let visibleSince = Date.now();
-  const cancelRvfc = () => {
-    if (rVfcId !== null && typeof video.cancelVideoFrameCallback === 'function') {
-      try { video.cancelVideoFrameCallback(rVfcId); } catch (_) {}
-    }
-    rVfcId = null;
-  };
-  const onVideoFrame = () => {
-    rVfcId = null;
-    if (generation !== state.cameraGeneration) return;
-    rVfcFrames += 1;
-    lastProgressAt = Date.now();
-    hadFrames = true;
-    if (frozenPaused && !state.pausedTiles.has(camera.did) && !video.paused) {
-      frozenPaused = false;
-      syncCameraFrozenState(camera, false);
-    }
-    if (typeof video.requestVideoFrameCallback === 'function') {
-      rVfcId = video.requestVideoFrameCallback(onVideoFrame);
-    }
-  };
-  if (typeof video.requestVideoFrameCallback === 'function') {
-    rVfcId = video.requestVideoFrameCallback(onVideoFrame);
-  }
+
   const removeWatch = () => {
-    cancelRvfc();
     clearInterval(timer);
     state.remoteWatches = state.remoteWatches.filter((item) => item !== timer);
     if (state.cameraWatches.get(camera.did) === timer) {
@@ -5675,84 +5883,139 @@ function watchRemote(video, camera, onStall, generation) {
       removeWatch();
       return;
     }
-    // A hidden page stops decoding in WKWebView. Neither a missing first frame
-    // nor a frozen counter says anything about stream health while hidden, so
-    // pause the watchdog and restart its budget when the page returns.
     if (document.hidden) {
       if (!hiddenAt) hiddenAt = Date.now();
       return;
     }
+    const now = Date.now();
     if (hiddenAt) {
-      // Do not bill the background interval to the stream, and drop the stale
-      // progress samples so the first visible tick compares fresh values.
-      const hiddenElapsed = Date.now() - hiddenAt;
       visibleSince += Date.now() - hiddenAt;
-      if (lastProgressAt) lastProgressAt += hiddenElapsed;
       hiddenAt = 0;
       stalled = 0;
-      lastFrames = -1;
-      lastTime = -1;
-      lastRvfcFrames = rVfcFrames;
+      // 切回前台后不再把睡眠/后台时长伪装成刚刚出过帧：仅给 2 秒宽限观察新帧，
+      // 2 秒内没看到新帧立刻判停、弹红框+浮条并自动重连。
+      if (lastProgressAt) {
+        lastProgressAt = now - Math.max(0, CAMERA_FREEZE_PAUSED_MS - CAMERA_VISIBLE_GRACE_MS);
+      }
+      const q = video.getVideoPlaybackQuality?.();
+      const f = q ? q.totalVideoFrames : video.webkitDecodedFrameCount;
+      lastFrames = typeof f === 'number' && f > 0 ? f : -1;
+      lastTime = video.currentTime;
+      if (state.pendingWakeRecovery) {
+        recoverCamerasAfterWake();
+        return;
+      }
     }
-    const now = Date.now();
-    if (video.videoWidth) {
+    if (state.wakeProbeAt && state.wakeProbeAt !== lastWakeProbeSeen) {
+      lastWakeProbeSeen = state.wakeProbeAt;
+      if (hadFrames && lastProgressAt) {
+        lastProgressAt = now - Math.max(0, CAMERA_FREEZE_PAUSED_MS - CAMERA_VISIBLE_GRACE_MS);
+      }
+    }
+    const tileTarget = state.cameraTiles.get(camera.did);
+    if (video.videoWidth > 0 && video.readyState >= 2) {
       hadFrames = true;
       if (!lastProgressAt) lastProgressAt = now;
-      const tileTarget = state.cameraTiles.get(camera.did);
       if (tileTarget && tileTarget.state === 'connecting' && !video.paused && !state.pausedTiles.has(camera.did)) {
         tileTarget.setState('live');
       }
     }
-    if (!hadFrames && Date.now() - visibleSince >= firstFrameTimeout) {
-      triggerRestart('画面长时间没有首帧');
+    if (!hadFrames) {
+      if (Date.now() - visibleSince >= firstFrameTimeout) {
+        syncCameraFrozenState(camera, true, { reason: '首帧超时，正在重连', retry: onStall });
+        triggerRestart('画面长时间没有首帧');
+      }
       return;
     }
-    // MSE may briefly drop out of HAVE_CURRENT_DATA while it trims its live
-    // buffer. Judge stalls by decoded progress instead of readyState alone.
-    if (video.paused) {
-      const manualPaused = state.pausedTiles.has(camera.did) || (!state.cameraGrid && state.cameraPaused);
-      if (!manualPaused && hadFrames && lastProgressAt && now - lastProgressAt >= CAMERA_FREEZE_PAUSED_MS) {
-        if (!frozenPaused) {
-          frozenPaused = true;
-          syncCameraFrozenState(camera, true);
-        }
-      }
+    const manualPaused = state.pausedTiles.has(camera.did) || (!state.cameraGrid && state.cameraPaused);
+    if (manualPaused) {
       stalled = 0;
+      if (frozenPaused) {
+        frozenPaused = false;
+        clearCameraAlert(camera.did);
+      }
+      return;
+    }
+    // 非手动暂停导致的意外 paused（如缓冲耗尽）不能静默跳过：满 3 秒同样弹红框并自动重连。
+    if (video.paused) {
+      if (!lastProgressAt) lastProgressAt = now;
+      const frozenFor = now - lastProgressAt;
+      if (frozenFor >= CAMERA_FREEZE_PAUSED_MS) {
+        const secs = Math.max(1, Math.floor(frozenFor / 1000));
+        frozenPaused = true;
+        syncCameraFrozenState(camera, true, {
+          frozenSeconds: secs,
+          reason: '画面已停住，正在重连',
+          retry: onStall,
+        });
+        stalled += 1;
+        if (stalled >= CAMERA_STALL_INTERVALS) {
+          triggerRestart('画面意外暂停');
+        }
+      } else if (frozenFor >= 1500) {
+        tileTarget?.markFrameStale(false);
+      }
       return;
     }
     const quality = video.getVideoPlaybackQuality?.();
     const frames = quality ? quality.totalVideoFrames : video.webkitDecodedFrameCount;
-    const useRvfc = rVfcFrames > 0;
     const useFrames = typeof frames === 'number' && frames > 0;
-    const progressed = useRvfc
-      ? rVfcFrames > lastRvfcFrames
-      : useFrames
-        ? (lastFrames < 0 || frames > lastFrames)
-        : (lastTime < 0 || Math.abs(video.currentTime - lastTime) >= 0.05);
+    // 首帧锚定：第一次看到有效帧数/时间只记录基线并刷新时间戳，不把 0 帧误判为已推进。
+    if (useFrames && lastFrames < 0) {
+      lastFrames = frames;
+      lastTime = video.currentTime;
+      lastProgressAt = now;
+      tileTarget?.markFramePulse(now);
+      if (frozenPaused || state.cameraAlerts.has(camera.did)) {
+        frozenPaused = false;
+        syncCameraFrozenState(camera, false);
+      }
+      return;
+    }
+    if (!useFrames && lastTime < 0) {
+      lastTime = video.currentTime;
+      lastProgressAt = now;
+      if (video.currentTime > 0) {
+        tileTarget?.markFramePulse(now);
+        if (frozenPaused || state.cameraAlerts.has(camera.did)) {
+          frozenPaused = false;
+          syncCameraFrozenState(camera, false);
+        }
+      }
+      return;
+    }
+    const progressed = useFrames
+      ? frames > lastFrames
+      : Math.abs(video.currentTime - lastTime) >= 0.05;
     if (progressed) {
       lastProgressAt = now;
-      hadFrames = true;
       stalled = 0;
       lastTime = video.currentTime;
       if (useFrames) lastFrames = frames;
-      if (useRvfc) lastRvfcFrames = rVfcFrames;
-      if (frozenPaused) {
+      tileTarget?.markFramePulse(now);
+      if (frozenPaused || state.cameraAlerts.has(camera.did)) {
         frozenPaused = false;
         syncCameraFrozenState(camera, false);
       }
     } else {
-      if (hadFrames && !lastProgressAt) lastProgressAt = now;
-      const frozenFor = lastProgressAt ? now - lastProgressAt : 0;
-      if (hadFrames && frozenFor >= CAMERA_FREEZE_PAUSED_MS) {
+      if (!lastProgressAt) lastProgressAt = now;
+      const frozenFor = now - lastProgressAt;
+      if (frozenFor >= 1500 && frozenFor < CAMERA_FREEZE_PAUSED_MS) {
+        tileTarget?.markFrameStale(false);
+      }
+      if (frozenFor >= CAMERA_FREEZE_PAUSED_MS) {
         const recoveringUntil = state.cameraRecoveringUntil.get(camera.did) || 0;
         if (now < recoveringUntil) {
           stalled = 0;
           return;
         }
-        if (!frozenPaused) {
-          frozenPaused = true;
-          syncCameraFrozenState(camera, true);
-        }
+        const secs = Math.max(1, Math.floor(frozenFor / 1000));
+        frozenPaused = true;
+        syncCameraFrozenState(camera, true, {
+          frozenSeconds: secs,
+          reason: '画面已停住，正在重连',
+          retry: onStall,
+        });
         stalled += 1;
         if (stalled >= CAMERA_STALL_INTERVALS) {
           triggerRestart('画面停滞');
@@ -5772,10 +6035,27 @@ async function restartRemoteCamera(camera, video, generation) {
   if (existingTimer) clearTimeout(existingTimer);
   state.restartTimers.delete(camera.did);
   state.restartingCameras.add(camera.did);
+  const existingWatch = state.cameraWatches.get(camera.did);
+  if (existingWatch) {
+    clearInterval(existingWatch);
+    state.remoteWatches = state.remoteWatches.filter((item) => item !== existingWatch);
+    state.cameraWatches.delete(camera.did);
+    if (state.remoteWatch === existingWatch) state.remoteWatch = null;
+  }
   const tileTarget = state.cameraTiles.get(camera.did);
   if (tileTarget && !state.pausedTiles.has(camera.did)) {
-    tileTarget.setState('reconnecting', '重连中');
+    tileTarget.setState('signal-lost', '画面已停住 · 重连中');
+  } else if (!state.cameraGrid && state.activeCamera?.did === camera.did && !state.cameraPaused) {
+    syncCameraFrozenState(camera, true, {
+      reason: '画面已停住 · 重连中',
+      retry: () => restartRemoteCamera(camera, video, generation),
+    });
   }
+  setCameraAlert(camera, {
+    reason: '画面已停住，正在自动重连',
+    state: 'reconnecting',
+    retry: () => restartRemoteCamera(camera, video, generation),
+  });
   log.warn('Camera', `远程画面重连：${camera.name}`);
   $('#camHint').textContent = `${camera.name} 画面停住，正在重连…`;
   try {
@@ -5813,8 +6093,13 @@ async function restartRemoteCamera(camera, video, generation) {
   } catch (error) {
     log.error('Camera', `远程画面重连失败：${camera.name} ${error}`);
     if (tileTarget && !state.pausedTiles.has(camera.did)) {
-      tileTarget.setState('error', '连接失败');
+      tileTarget.setState('error', '重连失败 · 自动重试中');
     }
+    setCameraAlert(camera, {
+      reason: '重连失败，等待重试',
+      state: 'error',
+      retry: () => restartRemoteCamera(camera, video, generation),
+    });
     $('#camHint').textContent = `自动重连失败：${error}`;
     // Back off 5 s, 10 s, 20 s … up to 60 s so an unreachable camera in a
     // grid does not hit the relay every few seconds for as long as it is open.
@@ -5930,7 +6215,11 @@ async function runStopCamera(reason) {
   state.cameraTiles.clear();
   state.pausedTiles.clear();
   state.stoppedTiles.clear();
-  document.querySelector('.camera-frame')?.classList.remove('signal-lost');
+  state.pendingWakeRecovery = false;
+  for (const timer of state.cameraRecoveredTimers.values()) clearTimeout(timer);
+  state.cameraRecoveredTimers.clear();
+  clearAllCameraAlerts();
+  document.querySelector('.camera-frame')?.classList.remove('signal-lost', 'just-recovered');
   state.cameraStreams = [];
   state.activeCamera = null;
   state.cameraSessionStartedAt = null;
@@ -6168,6 +6457,7 @@ document.addEventListener('click', async (event) => {
   }
 });
 $('#camReload').onclick = loadCameras;
+$('#camAlertRetry')?.addEventListener('click', retryAlertedCameras);
 $('#camRemoteGrid').onclick = () => {
   clearLocalFallback();
   state.cameraRouteMode = 'auto';
@@ -6228,6 +6518,11 @@ $('#camPause').onclick = () => {
   for (const video of videos) {
     if (state.cameraPaused) video.pause();
     else video.play().catch((error) => log.warn('Camera', `继续播放失败：${error}`));
+  }
+  if (state.cameraPaused && !state.cameraGrid && state.activeCamera) {
+    clearCameraAlert(state.activeCamera.did);
+    document.querySelector('.camera-frame')?.classList.remove('signal-lost', 'just-recovered');
+    $('#camLivePill')?.classList.remove('alert');
   }
   updateCameraToolState();
   $('#camHint').textContent = state.cameraPaused ? '画面已暂停，取流通道保持连接' : '画面已继续播放';
@@ -7050,6 +7345,7 @@ async function boot() {
       const now = new Date();
       playhead.style.left = `${(((now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds()) / 86400) * 100).toFixed(3)}%`;
     }
+    if (state.cameraAlerts.size) renderCameraAlertBanner();
   };
   updateClock();
   setInterval(updateClock, 1000);
@@ -7066,6 +7362,7 @@ async function boot() {
   window.addEventListener('focus', requestPresenceRefresh);
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) requestPresenceRefresh();
+    if (!document.hidden && state.pendingWakeRecovery) recoverCamerasAfterWake();
   });
   renderSidebarRooms();
   if (!invoke) {

@@ -2476,6 +2476,7 @@ fn main() {
             });
             let automation_state = state.clone();
             let wake_state = state.clone();
+            let wake_app = app.handle().clone();
             tauri::async_runtime::spawn(async move {
                 let mut ticker = tokio::time::interval(Duration::from_secs(30));
                 let mut network_recovery = platform_supervisor::NetworkRecovery::default();
@@ -2495,6 +2496,11 @@ fn main() {
                         app_log::info("App", "检测到电脑从睡眠恢复，重建全部平台长连接");
                         platform_supervisor::restart_after_resume(&wake_state).await;
                         network_recovery = platform_supervisor::NetworkRecovery::default();
+                        if let Some(main_window) = wake_app.get_webview_window("main") {
+                            let _ = main_window.eval(
+                                "window.dispatchEvent(new CustomEvent('mihome-system-woke'));",
+                            );
+                        }
                     }
                     platform_supervisor::probe_and_recover_network(
                         &wake_state,
