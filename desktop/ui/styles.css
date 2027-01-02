@@ -64,21 +64,21 @@
 }
 
 [data-theme="dark"] {
-  --bg: #191919;
+  --bg: #141414;
   --surface: #202020;
-  --surface-2: #252525;
-  --surface-3: #2a2a2a;
-  --surface-popover: #303030;
-  --surface-selected: #353535;
+  --surface-2: #282828;
+  --surface-3: #303030;
+  --surface-popover: #333333;
+  --surface-selected: #3a3a3a;
   --btn-gray: #3b3b3b;
-  --btn-gray-hover: #454545;
-  --sidebar-bg: #121212;
-  --sidebar-line: #1f1f1f;
-  --ink: #efefef;
-  --ink-2: #a6a6a6;
-  --ink-3: #8f8f8f;
-  --line: #282828;
-  --line-strong: #383838;
+  --btn-gray-hover: #474747;
+  --sidebar-bg: #101010;
+  --sidebar-line: #262626;
+  --ink: #f4f4f4;
+  --ink-2: #c2c2c2;
+  --ink-3: #9e9e9e;
+  --line: #313131;
+  --line-strong: #444444;
   --keycap-inset: none;
   --accent: #7daceb;
   --accent-ink: #7daceb;
@@ -97,11 +97,11 @@
   --red-bg: #3d2722;
   --red-text: #f3b9a8;
   --red-danger-text: #f0a08c;
-  --primary-bg: #efefef;
-  --primary-fg: #191919;
+  --primary-bg: #f2f2f2;
+  --primary-fg: #141414;
   --primary-hover: #ffffff;
-  --shadow-lg: 0 20px 52px rgba(0, 0, 0, 0.48), 0 4px 14px rgba(0, 0, 0, 0.28);
-  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.24);
+  --shadow-lg: 0 20px 52px rgba(0, 0, 0, 0.56), 0 4px 14px rgba(0, 0, 0, 0.34);
+  --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.32);
   color-scheme: dark;
 }
 
@@ -4756,7 +4756,7 @@ button,
 }
 
 .app-window.native .window-title {
-  color: #a6a6a6;
+  color: #dcdcdc;
   font-size: 13px;
   font-weight: 400;
   letter-spacing: 0;
@@ -4771,9 +4771,9 @@ button,
 .app-window.native .tb-mem-chip {
   height: 28px;
   border-radius: 8px;
-  border: 1px solid #2c2c2c;
+  border: 1px solid #323232;
   background: #202020;
-  color: #a6a6a6;
+  color: #e2e2e2;
   box-shadow: none;
   transition: background .16s ease, border-color .16s ease, color .16s ease, transform .42s cubic-bezier(.22, 1, .36, 1);
 }
@@ -4787,9 +4787,9 @@ button,
 .app-window.native .tb-mini-btn:hover,
 .app-window.native .tb-mem-chip:hover,
 .app-window.native .tb-mem-chip[aria-expanded="true"] {
-  background: #2a2a2a;
-  border-color: #383838;
-  color: #efefef;
+  background: #2c2c2c;
+  border-color: #444444;
+  color: #f6f6f6;
 }
 
 [data-theme="light"] .app-window.native .sidebar-toggle,
@@ -4825,12 +4825,12 @@ button,
 }
 
 .tb-mem-sep {
-  color: #666666;
+  color: #777777;
   font-size: 11px;
 }
 
 .tb-mem-cpu {
-  color: #a6a6a6;
+  color: #d4d4d4;
   line-height: 1;
 }
 
@@ -4888,17 +4888,17 @@ button,
   gap: 10px;
   justify-content: flex-start;
   border-radius: 7px;
-  background: #1c1c1c;
-  border: 1px solid #282828;
-  color: #efefef;
+  background: #1b1b1b;
+  border: 1px solid #303030;
+  color: #f4f4f4;
   font-size: 13px;
   overflow: hidden;
   transition: width 0.56s cubic-bezier(.32, .72, 0, 1), background .16s ease, border-color .16s ease;
 }
 
 .app-window.native .sidebar .home-chip:hover {
-  background: #252525;
-  border-color: #333333;
+  background: #262626;
+  border-color: #404040;
 }
 
 .app-window.native .sidebar .home-chip-dot {
@@ -4914,7 +4914,7 @@ button,
   width: auto;
   height: auto;
   opacity: 1;
-  color: #efefef;
+  color: #f4f4f4;
   font-size: 13px;
   transition: opacity .22s ease;
 }
@@ -4926,9 +4926,9 @@ button,
   gap: 10px;
   justify-content: flex-start;
   border-radius: 7px;
-  background: #1c1c1c;
-  border: 1px solid #282828;
-  color: #8f8f8f;
+  background: #1b1b1b;
+  border: 1px solid #303030;
+  color: #cccccc;
   font-size: 13px;
   overflow: hidden;
   white-space: nowrap;
@@ -4936,9 +4936,9 @@ button,
 }
 
 .app-window.native .sidebar .rail-search:hover {
-  background: #252525;
-  border-color: #333333;
-  color: #efefef;
+  background: #262626;
+  border-color: #404040;
+  color: #f6f6f6;
 }
 
 .app-window.native .sidebar .rail-search .search-ic {
@@ -4965,7 +4965,7 @@ button,
   padding: 0 8px 0 9px;
   gap: 10px;
   border-radius: 7px;
-  color: #a6a6a6;
+  color: #dcdcdc;
   font-size: 13px;
   font-weight: 400;
   white-space: nowrap;
@@ -4975,14 +4975,14 @@ button,
 
 .app-window.native .rail-nav .nav-item:hover,
 .app-window.native .sidebar .sidebar-footer .nav-item:hover {
-  background: #252525;
-  color: #efefef;
+  background: #262626;
+  color: #f6f6f6;
 }
 
 .app-window.native .rail-nav .nav-item.active,
 .app-window.native .sidebar .sidebar-footer .nav-item.active {
   background: #353535;
-  color: #efefef;
+  color: #f6f6f6;
   font-weight: 500;
   box-shadow: none;
 }
@@ -4996,12 +4996,12 @@ button,
   width: 18px;
   height: 18px;
   flex: 0 0 18px;
-  color: #8f8f8f;
+  color: #c4c4c4;
 }
 
 .app-window.native .sidebar .nav-item:hover .nav-icon,
 .app-window.native .sidebar .nav-item.active .nav-icon {
-  color: #efefef;
+  color: #f6f6f6;
 }
 
 .app-window.native .rail-nav .nav-item > span:not(.nav-icon),
@@ -5014,14 +5014,14 @@ button,
   height: 18px;
   padding: 0 5px;
   border-radius: 5px;
-  background: #242424;
-  color: #8f8f8f;
+  background: #262626;
+  color: #cccccc;
   font-size: 12px;
 }
 
 .app-window.native .rail-nav .nav-item.active .nav-count {
-  background: #444444;
-  color: #efefef;
+  background: #484848;
+  color: #f6f6f6;
 }
 
 .app-window.native .sidebar .env-capsule {
@@ -5030,9 +5030,9 @@ button,
   padding: 0 8px 0 8px;
   gap: 8px;
   border-radius: 7px;
-  background: #1c1c1c;
-  border: 1px solid #282828;
-  color: #a6a6a6;
+  background: #1b1b1b;
+  border: 1px solid #303030;
+  color: #d6d6d6;
   overflow: hidden;
   transition: width 0.56s cubic-bezier(.32, .72, 0, 1), background .16s ease, border-color .16s ease;
 }
@@ -5044,8 +5044,8 @@ button,
 }
 
 .app-window.native .sidebar .env-capsule:hover {
-  background: #252525;
-  border-color: #333333;
+  background: #262626;
+  border-color: #404040;
   box-shadow: none;
 }
 
@@ -5062,7 +5062,7 @@ button,
 .app-window.native .sidebar .section-label {
   height: 24px;
   padding: 0 8px 4px 10px;
-  color: #777777;
+  color: #a6a6a6;
   font-size: 12px;
   font-weight: 400;
   transition: opacity .22s ease;
@@ -5078,7 +5078,7 @@ button,
   padding: 0 8px 0 9px;
   gap: 10px;
   border-radius: 7px;
-  color: #a6a6a6;
+  color: #dcdcdc;
   font-size: 13px;
   font-weight: 400;
   white-space: nowrap;
@@ -5087,13 +5087,13 @@ button,
 }
 
 .app-window.native .sidebar .room-item:hover {
-  background: #252525;
-  color: #efefef;
+  background: #262626;
+  color: #f6f6f6;
 }
 
 .app-window.native .sidebar .room-item.active {
   background: #353535;
-  color: #efefef;
+  color: #f6f6f6;
   font-weight: 500;
 }
 
@@ -5102,16 +5102,20 @@ button,
   height: 18px;
   flex: 0 0 18px;
   border-radius: 5px;
-  background: #242424;
-  border: 1px solid #303030;
-  color: #a6a6a6;
+  background: #262626;
+  border: 1px solid #363636;
+  color: #d4d4d4;
   font-size: 11px;
 }
 
 .app-window.native .sidebar .room-item.active .room-glyph {
-  background: #484848;
+  background: #4c4c4c;
   border-color: transparent;
-  color: #efefef;
+  color: #f6f6f6;
+}
+
+.app-window.native .sidebar .room-count {
+  color: #b8b8b8;
 }
 
 .app-window.native .sidebar .room-dot {
@@ -5124,7 +5128,7 @@ button,
 }
 
 .app-window.native .sidebar .sidebar-footer {
-  border-top: 1px solid #1f1f1f;
+  border-top: 1px solid #262626;
   padding-top: 8px;
   gap: 3px;
 }
@@ -5141,15 +5145,15 @@ button,
 .app-window.native .sidebar .rail-tool-row .icon-btn {
   height: 28px;
   border-radius: 7px;
-  border: 1px solid #282828;
-  background: #1c1c1c;
-  color: #a6a6a6;
+  border: 1px solid #303030;
+  background: #1b1b1b;
+  color: #dcdcdc;
 }
 
 .app-window.native .sidebar .rail-tool-row .icon-btn:hover {
-  background: #2a2a2a;
-  border-color: #383838;
-  color: #efefef;
+  background: #2c2c2c;
+  border-color: #424242;
+  color: #f6f6f6;
 }
 
 .app-window.native .sidebar .account {
@@ -5160,11 +5164,15 @@ button,
   justify-content: flex-start;
   margin-top: 4px;
   border-radius: 8px;
-  background: #1c1c1c;
-  border: 1px solid #282828;
-  color: #efefef;
+  background: #1b1b1b;
+  border: 1px solid #303030;
+  color: #f4f4f4;
   overflow: hidden;
   transition: width 0.56s cubic-bezier(.32, .72, 0, 1), background .16s ease, border-color .16s ease;
+}
+
+.app-window.native .sidebar .account small {
+  color: #b4b4b4;
 }
 
 /* 防止旧版 <=980px / <=720px 媒体查询在 native 展开态隐藏侧栏文字或改居中 */
@@ -5503,11 +5511,12 @@ label.inline-switch input:checked + span::after {
 .cam-tile {
   border-radius: 10px;
   border: 1px solid var(--line);
-  background: #141414;
+  background: #111111;
+  box-shadow: var(--shadow-sm);
 }
 
 [data-theme="dark"] .cam-tile:hover {
-  border-color: #383838;
+  border-color: #4a4a4a;
 }
 
 .cam-tile-title,
@@ -5572,6 +5581,7 @@ label.inline-switch input:checked + span::after {
   border-radius: 10px;
   border: 1px solid var(--line);
   background: var(--surface);
+  box-shadow: var(--shadow-sm);
 }
 
 .cam-quick-head h3 {
@@ -5604,8 +5614,14 @@ label.inline-switch input:checked + span::after {
 .cam-quick-card {
   padding: 12px 14px;
   border-radius: 10px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--line-strong);
   background: var(--surface-2);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .04), 0 1px 3px rgba(0, 0, 0, .24);
+}
+
+[data-theme="light"] .cam-quick-card {
+  border-color: var(--line);
+  box-shadow: var(--shadow-sm);
 }
 
 .cam-quick-card:hover {
@@ -5613,13 +5629,44 @@ label.inline-switch input:checked + span::after {
   border-color: var(--line-strong);
 }
 
+[data-theme="dark"] .cam-quick-card:hover {
+  border-color: #525252;
+}
+
 .cam-quick-card.is-on {
-  border-color: color-mix(in srgb, var(--accent) 42%, var(--line));
+  border-color: color-mix(in srgb, var(--accent) 52%, var(--line-strong));
 }
 
 .cam-quick-card.active {
   background: var(--surface-selected);
   border-color: var(--accent);
+}
+
+/* 暗色全站卡片与容器拉开层级（底板 #141414 → 外卡 #202020 → 子卡 #282828） */
+[data-theme="dark"] .hero,
+[data-theme="dark"] .settings-card,
+[data-theme="dark"] .access-card,
+[data-theme="dark"] .rail-card,
+[data-theme="dark"] .scene-card,
+[data-theme="dark"] .camera-timeline {
+  border-color: #323232;
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+}
+
+[data-theme="dark"] .device-card,
+[data-theme="dark"] .detail-metric,
+[data-theme="dark"] .detail-control-row,
+[data-theme="dark"] .detail-range,
+[data-theme="dark"] .detail-segments {
+  border-color: #3a3a3a;
+  background: var(--surface-2);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .04), 0 1px 3px rgba(0, 0, 0, .22);
+}
+
+[data-theme="dark"] .device-card:hover {
+  background: var(--surface-3);
+  border-color: #4c4c4c;
 }
 
 /* 右侧按需 304px 详情抽屉（宽度由 :root --inspector: 304px 与响应式断点统一控制） */
@@ -5641,7 +5688,7 @@ label.inline-switch input:checked + span::after {
   padding: 0 14px;
   background: var(--sidebar-bg);
   border-top: 1px solid var(--sidebar-line);
-  color: #8f8f8f;
+  color: #b8b8b8;
   font-size: 12px;
   font-variant-numeric: tabular-nums;
 }

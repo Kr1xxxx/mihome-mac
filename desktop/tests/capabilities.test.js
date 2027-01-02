@@ -1852,7 +1852,7 @@ test('Xiao-Design Plan A ships 7-layer dark palette, 48px fixed-icon sidebar, mi
   assert.match(app, /function formatCpuPercent\(/);
   assert.match(app, /snapshot\??\.cpuPercent/);
   assert.match(app, /sidebarAutoCollapsedByInspector/);
-  assert.match(css, /\[data-theme="dark"\][\s\S]*?--bg:\s*#191919;[\s\S]*?--surface:\s*#202020;[\s\S]*?--accent:\s*#7daceb;/);
+  assert.match(css, /\[data-theme="dark"\][\s\S]*?--bg:\s*#141414;[\s\S]*?--surface:\s*#202020;[\s\S]*?--accent:\s*#7daceb;/);
   assert.match(css, /\.app-window\.native\.sidebar-collapsed \.sidebar\s*\{\s*width:\s*48px;\s*flex-basis:\s*48px;/);
   assert.match(css, /\.app-window\.native \.statusbar\s*\{\s*display:\s*flex;\s*height:\s*32px;/);
 });
