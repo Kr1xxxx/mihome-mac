@@ -37,25 +37,27 @@
             <span id="camGridPageLabel">1 / 1</span>
             <button id="camGridNext" class="ghost-btn" type="button" title="下一组" aria-label="下一组" data-icon="right"></button>
           </div>
-          <div class="tb-mem-wrap" id="camMemoryWrap">
-            <button id="camMemoryToggle" class="tb-mem-chip" type="button" title="点击查看内存占用" aria-expanded="false" aria-controls="camMemoryPopover">
-              <span class="tb-mem-dot" id="camMemoryDot" aria-hidden="true"></span>
-              <span class="tb-mem-val" id="camMemoryVal">--</span>
-            </button>
-            <div class="tb-mem-popover" id="camMemoryPopover" role="dialog" aria-label="内存占用" hidden>
-              <div class="tb-mem-head">
-                <span class="tb-mem-title">内存占用</span>
-                <span class="tb-mem-total" id="camMemoryTotal">--</span>
-              </div>
-              <div class="tb-mem-rows" id="camMemoryRows"></div>
-              <div class="tb-mem-foot">
-                <span class="tb-mem-meta" id="camMemoryMeta">实时进程统计</span>
-                <button id="camMemoryRefresh" class="tb-mem-refresh" type="button">刷新</button>
-              </div>
-            </div>
-          </div>
           <button id="camGridToggle" class="tb-mini-btn">宫格</button>
           <button id="camRemoteGrid" class="tb-mini-btn" title="远程宫格">刷新</button>
+        </div>
+        <div class="tb-mem-wrap" id="camMemoryWrap">
+          <button id="camMemoryToggle" class="tb-mem-chip" type="button" title="点击查看内存占用" aria-expanded="false" aria-controls="camMemoryPopover">
+            <span class="tb-mem-dot" id="camMemoryDot" aria-hidden="true"></span>
+            <span class="tb-mem-val" id="camMemoryVal">--</span>
+            <span class="tb-mem-sep" aria-hidden="true">/</span>
+            <span class="tb-mem-cpu" id="camMemoryCpu">CPU --%</span>
+          </button>
+          <div class="tb-mem-popover" id="camMemoryPopover" role="dialog" aria-label="内存占用" hidden>
+            <div class="tb-mem-head">
+              <span class="tb-mem-title">内存占用</span>
+              <span class="tb-mem-total" id="camMemoryTotal">--</span>
+            </div>
+            <div class="tb-mem-rows" id="camMemoryRows"></div>
+            <div class="tb-mem-foot">
+              <span class="tb-mem-meta" id="camMemoryMeta">实时进程统计</span>
+              <button id="camMemoryRefresh" class="tb-mem-refresh" type="button">刷新</button>
+            </div>
+          </div>
         </div>
       </div>
     </header>
@@ -69,7 +71,7 @@
               <select id="homeSelect" aria-label="切换家庭"></select>
               <span class="home-chip-chev">⌄</span>
             </label>
-            <button class="search-trigger rail-search" id="btnPalette">
+            <button class="search-trigger rail-search" id="btnPalette" title="搜索设备或场景">
               <span class="search-ic" data-icon="search"></span>
               <span>搜索设备或场景</span>
               <kbd>⌘K</kbd>
@@ -78,24 +80,24 @@
 
           <nav class="topnav rail-nav" id="mainNav" aria-label="一级导航">
             <div class="topnav-tabs rail-tabs">
-              <button class="nav-item" id="cameraNav" data-nav="camera" disabled>
+              <button class="nav-item" id="cameraNav" data-nav="camera" title="监控" disabled>
                 <span class="nav-icon" data-icon="camera"></span><span>监控</span>
                 <span class="nav-count" id="cameraCountNav"></span>
               </button>
-              <button class="nav-item active" id="overviewNav" data-nav="overview">
+              <button class="nav-item active" id="overviewNav" data-nav="overview" title="总览">
                 <span class="nav-icon" data-icon="grid"></span><span>总览</span>
               </button>
-              <button class="nav-item" id="devicesNav" data-nav="devices" disabled>
+              <button class="nav-item" id="devicesNav" data-nav="devices" title="全部设备" disabled>
                 <span class="nav-icon" data-icon="sliders"></span><span>全部设备</span>
                 <span class="nav-count" id="devicesCount"></span>
               </button>
-              <button class="nav-item" id="sceneNav" data-nav="scenes" disabled>
+              <button class="nav-item" id="sceneNav" data-nav="scenes" title="场景" disabled>
                 <span class="nav-icon" data-icon="spark"></span><span>场景</span>
               </button>
-              <button class="nav-item" id="automationNav" data-nav="automations" disabled>
+              <button class="nav-item" id="automationNav" data-nav="automations" title="自动化" disabled>
                 <span class="nav-icon" data-icon="clock"></span><span>自动化</span>
               </button>
-              <button class="nav-item" id="accessNav" data-nav="access">
+              <button class="nav-item" id="accessNav" data-nav="access" title="接入">
                 <span class="nav-icon" data-icon="spark"></span><span>接入</span>
               </button>
             </div>
@@ -166,16 +168,16 @@
             <button class="nav-item subtle" id="btnMenuBar2" hidden>
               <span class="nav-icon" data-icon="menubar"></span><span>速控面板</span><kbd>⌘⇧M</kbd>
             </button>
-            <button class="nav-item subtle" id="settingsNav" data-nav="settings">
+            <button class="nav-item subtle" id="settingsNav" data-nav="settings" title="设置">
               <span class="nav-icon" data-icon="gear"></span><span>设置</span>
             </button>
-            <button class="account" id="accountButton">
+            <button class="account" id="accountButton" title="米家账号">
               <span class="avatar" id="accountAvatar">米</span>
               <span class="account-text"><strong id="accountName">米家账号</strong><small id="accountState">正在连接</small></span>
               <span class="sync-state" id="syncState"><i></i><span id="syncText">已连接</span></span>
               <span class="chev">›</span>
             </button>
-            <button class="nav-item subtle logout-item" id="logout" hidden>
+            <button class="nav-item subtle logout-item" id="logout" title="退出当前账号" hidden>
               <span class="nav-icon" data-icon="power"></span><span>退出当前账号</span>
             </button>
           </div>

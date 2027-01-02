@@ -1755,7 +1755,7 @@ test('cameras detect 3-second freeze via 1Hz frame counters, show red border + t
   assert.match(css, /\.cam-alert-banner\s*\{/);
   assert.match(css, /\.cam-tile-heartbeat\s*\{/);
   assert.match(css, /\.cam-tile\.just-recovered::after\s*\{/);
-  assert.match(css, /\.cam-tile-alert\s*\{[\s\S]*?\.cam-tile-alert-text::before\s*\{[\s\S]*?#ef4444/);
+  assert.match(css, /\.cam-tile-alert\s*\{[\s\S]*?\.cam-tile-alert-text::before\s*\{[\s\S]*?#c9705c/i);
   assert.match(mainRs, /mihome-system-woke/);
 });
 
@@ -1836,4 +1836,23 @@ test('camera view defaults to automatic best-route selection with local reachabi
   assert.match(app, /function startAutoCameraGrid\(/);
   assert.match(app, /function startAutoCamera\(/);
   assert.match(app, /function shouldUseLocalRoute\(/);
+});
+
+test('Xiao-Design Plan A ships 7-layer dark palette, 48px fixed-icon sidebar, mist-blue switches, and global memory+CPU telemetry', () => {
+  const root = path.resolve(__dirname, '..');
+  const html = fs.readFileSync(path.join(root, 'ui/index.html'), 'utf8');
+  const css = fs.readFileSync(path.join(root, 'ui/styles.css'), 'utf8');
+  const app = fs.readFileSync(path.join(root, 'ui/app.js'), 'utf8');
+  const mainRs = fs.readFileSync(path.join(root, 'src-tauri/src/main.rs'), 'utf8');
+
+  assert.match(mainRs, /cpu_percent:\s*f32/);
+  assert.match(mainRs, /\.env\("LC_ALL",\s*"C"\)[\s\S]*?pid=,ppid=,rss=,pcpu=,comm=/);
+  assert.match(html, /id="titlebarCameraActions"[\s\S]*?<\/div>\s*<div class="tb-mem-wrap" id="camMemoryWrap">/);
+  assert.match(html, /id="camMemoryCpu"/);
+  assert.match(app, /function formatCpuPercent\(/);
+  assert.match(app, /snapshot\??\.cpuPercent/);
+  assert.match(app, /sidebarAutoCollapsedByInspector/);
+  assert.match(css, /\[data-theme="dark"\][\s\S]*?--bg:\s*#191919;[\s\S]*?--surface:\s*#202020;[\s\S]*?--accent:\s*#7daceb;/);
+  assert.match(css, /\.app-window\.native\.sidebar-collapsed \.sidebar\s*\{\s*width:\s*48px;\s*flex-basis:\s*48px;/);
+  assert.match(css, /\.app-window\.native \.statusbar\s*\{\s*display:\s*flex;\s*height:\s*32px;/);
 });

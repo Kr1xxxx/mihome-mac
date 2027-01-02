@@ -867,6 +867,7 @@ function renderSidebarRooms() {
   all.type = 'button';
   all.dataset.room = 'all';
   const allRoomsLabel = uiText('全部房间');
+  all.title = allRoomsLabel;
   all.append(el('span', 'room-glyph', [...allRoomsLabel.trim()][0] || '全'), el('span', '', allRoomsLabel));
   if (state.devices.some((device) => device.online)) all.append(el('i', 'room-dot'));
   all.append(el('span', 'room-count', String(state.devices.length)));
@@ -880,6 +881,7 @@ function renderSidebarRooms() {
     const button = el('button', `room-item ${state.roomFilter === group.id ? 'active' : ''}`);
     button.type = 'button';
     button.dataset.room = group.id;
+    button.title = label;
     button.append(el('span', 'room-glyph', roomShortName(label)), el('span', '', label));
     if (group.devices.some((device) => device.online)) button.append(el('i', 'room-dot'));
     button.append(el('span', 'room-count', String(group.devices.length)));
@@ -2839,6 +2841,7 @@ function detailSpeaker(device, profile) {
 
 function renderInspector(device, error, loading = false) {
   const box = $('#inspector');
+  const wasOpen = box.classList.contains('open');
   const profile = inspectorProfile(device);
   const kind = deviceKind(device);
   const family = window.MiIcons.familyFor(kind);
@@ -2846,6 +2849,15 @@ function renderInspector(device, error, loading = false) {
   box.scrollTop = 0;
   box.classList.add('open');
   box.setAttribute('aria-hidden', 'false');
+  if (!wasOpen && window.innerWidth < 1180 && !state.sidebarCollapsed && !state.sidebarAutoCollapsedByInspector) {
+    state.sidebarAutoCollapsedByInspector = true;
+    $('#appWindow')?.classList.add('sidebar-collapsed');
+    const toggleBtn = $('#sidebarToggle');
+    if (toggleBtn) {
+      toggleBtn.classList.remove('active');
+      toggleBtn.setAttribute('aria-expanded', 'false');
+    }
+  }
 
   const head = el('div', 'detail-head');
   const icon = el('span', 'detail-icon');
@@ -2928,6 +2940,15 @@ function closeInspector() {
   box.setAttribute('aria-hidden', 'true');
   box.replaceChildren();
   for (const row of document.querySelectorAll('.device-row.active, .table-row.active, .cam-quick-card.active')) row.classList.remove('active');
+  if (state.sidebarAutoCollapsedByInspector) {
+    state.sidebarAutoCollapsedByInspector = false;
+    $('#appWindow')?.classList.toggle('sidebar-collapsed', state.sidebarCollapsed);
+    const toggleBtn = $('#sidebarToggle');
+    if (toggleBtn) {
+      toggleBtn.classList.toggle('active', !state.sidebarCollapsed);
+      toggleBtn.setAttribute('aria-expanded', String(!state.sidebarCollapsed));
+    }
+  }
 }
 
 async function showDevices() {
@@ -6683,36 +6704,51 @@ function formatMemoryBytes(bytes) {
   return `${Math.max(1, Math.round(n / (1024 * 1024)))} MB`;
 }
 
+function formatCpuPercent(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n) || n < 0) return '--%';
+  return `${n.toFixed(1)}%`;
+}
+
 function renderMemoryUsage(snapshot) {
   const valEl = $('#camMemoryVal');
+  const cpuEl = $('#camMemoryCpu');
   const dotEl = $('#camMemoryDot');
   const totalEl = $('#camMemoryTotal');
   const rowsEl = $('#camMemoryRows');
   const metaEl = $('#camMemoryMeta');
   if (!valEl || !dotEl || !totalEl || !rowsEl) return;
   const total = Number(snapshot?.totalBytes) || 0;
+  const hasCpu = snapshot != null && snapshot.cpuPercent != null && Number.isFinite(Number(snapshot.cpuPercent));
+  const cpu = hasCpu ? Math.max(0, Number(snapshot.cpuPercent)) : -1;
   const text = total > 0 ? formatMemoryBytes(total) : '--';
+  const cpuText = cpu >= 0 ? formatCpuPercent(cpu) : '--%';
   valEl.textContent = text;
-  totalEl.textContent = text;
+  if (cpuEl) cpuEl.textContent = `CPU ${cpuText}`;
+  totalEl.textContent = cpu >= 0 ? `${text} / CPU ${cpuText}` : text;
   const mb = total / (1024 * 1024);
-  dotEl.classList.toggle('high', mb >= 1200);
-  dotEl.classList.toggle('warn', mb >= 600 && mb < 1200);
+  dotEl.classList.toggle('high', mb >= 1200 || cpu >= 80);
+  dotEl.classList.toggle('warn', !(mb >= 1200 || cpu >= 80) && (mb >= 600 || cpu >= 35));
   const items = [
-    { label: '主程序', count: 0, bytes: snapshot?.mainBytes || 0 },
-    { label: '取流中继', count: snapshot?.go2rtcCount || 0, bytes: snapshot?.go2rtcBytes || 0 },
-    { label: '视频转码', count: snapshot?.ffmpegCount || 0, bytes: snapshot?.ffmpegBytes || 0 },
+    { label: '主程序', count: 0, bytes: snapshot?.mainBytes || 0, cpu: snapshot?.mainCpu },
+    { label: '取流中继', count: snapshot?.go2rtcCount || 0, bytes: snapshot?.go2rtcBytes || 0, cpu: snapshot?.go2rtcCpu },
+    { label: '视频转码', count: snapshot?.ffmpegCount || 0, bytes: snapshot?.ffmpegBytes || 0, cpu: snapshot?.ffmpegCpu },
   ];
   if ((snapshot?.otherCount || 0) > 0) {
-    items.push({ label: '其他进程', count: snapshot.otherCount, bytes: snapshot?.otherBytes || 0 });
+    items.push({ label: '其他进程', count: snapshot.otherCount, bytes: snapshot?.otherBytes || 0, cpu: snapshot?.otherCpu });
   }
   rowsEl.innerHTML = '';
   for (const item of items) {
     const row = el('div', 'tb-mem-row');
     const left = el('span', 'tb-mem-label', item.label);
     if (item.count > 0) left.append(` ×${item.count}`);
+    const memLabel = item.bytes > 0 ? formatMemoryBytes(item.bytes) : '0 MB';
+    const numLabel = item.cpu != null && Number.isFinite(Number(item.cpu))
+      ? `${memLabel} / ${formatCpuPercent(item.cpu)}`
+      : memLabel;
     row.append(
       left,
-      el('span', 'tb-mem-num', item.bytes > 0 ? formatMemoryBytes(item.bytes) : '0 MB'),
+      el('span', 'tb-mem-num', numLabel),
     );
     rowsEl.append(row);
   }
@@ -6767,19 +6803,17 @@ document.addEventListener('keydown', (event) => {
   if (event.key === 'Escape') setMemoryPopoverOpen(false);
 });
 function isMemoryChipVisible() {
-  const bar = $('#titlebarCameraActions');
-  return Boolean(bar && !bar.hidden);
+  const wrap = $('#camMemoryWrap');
+  return Boolean(wrap && !wrap.hidden);
 }
 
 if (invoke) {
   if (isMemoryChipVisible()) refreshMemoryUsage();
-  const bar = $('#titlebarCameraActions');
-  if (bar && typeof MutationObserver === 'function') {
-    new MutationObserver(() => {
-      if (isMemoryChipVisible()) refreshMemoryUsage();
-      else setMemoryPopoverOpen(false);
-    }).observe(bar, { attributes: true, attributeFilter: ['hidden'] });
-  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && isMemoryChipVisible()) {
+      refreshMemoryUsage();
+    }
+  });
   setInterval(() => {
     if (document.visibilityState === 'visible' && isMemoryChipVisible()) {
       refreshMemoryUsage();
@@ -6928,7 +6962,19 @@ function toggleEnvironmentPopover(force) {
   const open = force ?? popover.hidden;
   popover.hidden = !open;
   capsule.setAttribute('aria-expanded', String(open));
+  if (open) {
+    const rect = capsule.getBoundingClientRect();
+    const popWidth = 268;
+    const popHeight = popover.offsetHeight || 220;
+    popover.style.position = 'fixed';
+    popover.style.left = `${Math.max(10, Math.min(rect.left, window.innerWidth - popWidth - 10))}px`;
+    popover.style.top = `${Math.max(48, Math.min(rect.bottom + 8, window.innerHeight - popHeight - 10))}px`;
+    popover.style.right = 'auto';
+  }
 }
+
+window.addEventListener('resize', () => toggleEnvironmentPopover(false));
+$('.sidebar-inner')?.addEventListener('scroll', () => toggleEnvironmentPopover(false), { passive: true });
 
 document.addEventListener('click', (event) => {
   const environmentCapsule = event.target.closest('#envCapsule');
@@ -7248,6 +7294,7 @@ document.addEventListener('click', (event) => {
 });
 
 function applySidebarCollapsed(collapsed) {
+  state.sidebarAutoCollapsedByInspector = false;
   state.sidebarCollapsed = Boolean(collapsed);
   localStorage.setItem('mihome-sidebar-collapsed', String(state.sidebarCollapsed));
   $('#appWindow')?.classList.toggle('sidebar-collapsed', state.sidebarCollapsed);
@@ -7259,7 +7306,8 @@ function applySidebarCollapsed(collapsed) {
 }
 
 $('#sidebarToggle')?.addEventListener('click', () => {
-  applySidebarCollapsed(!state.sidebarCollapsed);
+  const isCollapsed = Boolean($('#appWindow')?.classList.contains('sidebar-collapsed'));
+  applySidebarCollapsed(!isCollapsed);
 });
 applySidebarCollapsed(state.sidebarCollapsed);
 
@@ -7267,7 +7315,8 @@ document.addEventListener('keydown', (event) => {
   const modifier = event.metaKey || event.ctrlKey;
   if (modifier && event.key === '\\') {
     event.preventDefault();
-    applySidebarCollapsed(!state.sidebarCollapsed);
+    const isCollapsed = Boolean($('#appWindow')?.classList.contains('sidebar-collapsed'));
+    applySidebarCollapsed(!isCollapsed);
     return;
   }
   if (modifier && event.key.toLowerCase() === 'k') {

@@ -656,13 +656,19 @@ struct MemoryUsageSnapshot {
     ffmpeg_count: usize,
     other_bytes: u64,
     other_count: usize,
+    cpu_percent: f32,
+    main_cpu: f32,
+    go2rtc_cpu: f32,
+    ffmpeg_cpu: f32,
+    other_cpu: f32,
 }
 
 fn collect_memory_usage() -> MemoryUsageSnapshot {
     let root_pid = std::process::id();
     let mut snapshot = MemoryUsageSnapshot::default();
     let Ok(output) = Command::new("ps")
-        .args(["-axo", "pid=,ppid=,rss=,comm="])
+        .env("LC_ALL", "C")
+        .args(["-axo", "pid=,ppid=,rss=,pcpu=,comm="])
         .output()
     else {
         return snapshot;
@@ -672,10 +678,11 @@ fn collect_memory_usage() -> MemoryUsageSnapshot {
     }
     let text = String::from_utf8_lossy(&output.stdout);
     let mut children_by_parent: HashMap<u32, Vec<u32>> = HashMap::new();
-    let mut proc_info: HashMap<u32, (u64, String)> = HashMap::new();
+    let mut proc_info: HashMap<u32, (u64, f32, String)> = HashMap::new();
     for line in text.lines() {
         let mut parts = line.split_whitespace();
-        let (Some(pid_s), Some(ppid_s), Some(rss_s)) = (parts.next(), parts.next(), parts.next())
+        let (Some(pid_s), Some(ppid_s), Some(rss_s), Some(pcpu_s)) =
+            (parts.next(), parts.next(), parts.next(), parts.next())
         else {
             continue;
         };
@@ -686,9 +693,14 @@ fn collect_memory_usage() -> MemoryUsageSnapshot {
         ) else {
             continue;
         };
+        let pcpu = pcpu_s
+            .parse::<f32>()
+            .ok()
+            .filter(|v| v.is_finite() && *v >= 0.0)
+            .unwrap_or(0.0);
         let comm = parts.collect::<Vec<_>>().join(" ");
         children_by_parent.entry(ppid).or_default().push(pid);
-        proc_info.insert(pid, (rss_kb.saturating_mul(1024), comm));
+        proc_info.insert(pid, (rss_kb.saturating_mul(1024), pcpu, comm));
     }
     let mut queue = vec![root_pid];
     let mut visited = std::collections::HashSet::new();
@@ -696,7 +708,7 @@ fn collect_memory_usage() -> MemoryUsageSnapshot {
         if !visited.insert(pid) {
             continue;
         }
-        if let Some((bytes, comm)) = proc_info.get(&pid) {
+        if let Some((bytes, cpu, comm)) = proc_info.get(&pid) {
             if pid != root_pid && (*bytes == 0 || comm.contains("<defunct>")) {
                 if let Some(children) = children_by_parent.get(&pid) {
                     queue.extend(children.iter().copied());
@@ -704,21 +716,27 @@ fn collect_memory_usage() -> MemoryUsageSnapshot {
                 continue;
             }
             snapshot.total_bytes = snapshot.total_bytes.saturating_add(*bytes);
+            snapshot.cpu_percent += *cpu;
             if pid == root_pid {
                 snapshot.main_bytes = snapshot.main_bytes.saturating_add(*bytes);
+                snapshot.main_cpu += *cpu;
             } else {
                 let lower = comm.to_ascii_lowercase();
                 if lower.contains("go2rtc") {
                     snapshot.go2rtc_bytes = snapshot.go2rtc_bytes.saturating_add(*bytes);
+                    snapshot.go2rtc_cpu += *cpu;
                     snapshot.go2rtc_count += 1;
                 } else if lower.ends_with("/sh") || lower == "sh" {
-                    // go2rtc supervisor shell wrapper: count memory under go2rtc only.
+                    // go2rtc supervisor shell wrapper: count memory & CPU under go2rtc only.
                     snapshot.go2rtc_bytes = snapshot.go2rtc_bytes.saturating_add(*bytes);
+                    snapshot.go2rtc_cpu += *cpu;
                 } else if lower.contains("ffmpeg") {
                     snapshot.ffmpeg_bytes = snapshot.ffmpeg_bytes.saturating_add(*bytes);
+                    snapshot.ffmpeg_cpu += *cpu;
                     snapshot.ffmpeg_count += 1;
                 } else {
                     snapshot.other_bytes = snapshot.other_bytes.saturating_add(*bytes);
+                    snapshot.other_cpu += *cpu;
                     snapshot.other_count += 1;
                 }
             }
@@ -727,6 +745,11 @@ fn collect_memory_usage() -> MemoryUsageSnapshot {
             queue.extend(children.iter().copied());
         }
     }
+    snapshot.cpu_percent = (snapshot.cpu_percent * 10.0).round() / 10.0;
+    snapshot.main_cpu = (snapshot.main_cpu * 10.0).round() / 10.0;
+    snapshot.go2rtc_cpu = (snapshot.go2rtc_cpu * 10.0).round() / 10.0;
+    snapshot.ffmpeg_cpu = (snapshot.ffmpeg_cpu * 10.0).round() / 10.0;
+    snapshot.other_cpu = (snapshot.other_cpu * 10.0).round() / 10.0;
     snapshot
 }
 
